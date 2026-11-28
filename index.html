@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Keep</title>
+<style>
+  html, body { margin: 0; min-height: 100%; background: #14110f; color: #f3e9dc; font-family: system-ui, sans-serif; }
+  body { display: flex; justify-content: center; }
+  main { width: min(100vw, 680px); padding: 12px; box-sizing: border-box; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  h1 { font-size: 22px; margin: 0; color: #ff9f43; letter-spacing: 1px; text-shadow: 0 0 12px rgba(255, 159, 67, 0.45); }
+  .stats { display: flex; gap: 14px; font-size: 15px; }
+  .stats b { color: #fff; }
+  canvas { width: 100%; aspect-ratio: 16 / 11; display: block; border-radius: 10px; touch-action: manipulation; }
+  .bar { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: stretch; }
+  button {
+    background: #2a221d; color: #f3e9dc; border: 1px solid #4a3c32; border-radius: 8px;
+    padding: 8px 12px; font: inherit; font-size: 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: #ff9f43; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.active { border-color: #ff9f43; background: #3b2c20; box-shadow: 0 0 0 1px #ff9f43 inset; }
+  .tower { display: flex; flex-direction: column; align-items: flex-start; min-width: 96px; }
+  .tower small { color: #c8b6a6; font-size: 12px; }
+  .spacer { flex: 1; }
+  #wave-btn { background: #6b2f12; border-color: #ff9f43; font-weight: 600; }
+  #info { margin-top: 8px; min-height: 40px; font-size: 13px; color: #c8b6a6; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #info b { color: #fff; }
+  .help { font-size: 12px; color: #8a7a6c; line-height: 1.6; margin-top: 6px; }
+  a { color: #ff9f43; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>EMBER KEEP</h1>
+    <div class="stats">
+      <span>♥ <b id="lives">20</b></span>
+      <span>● <b id="gold">0</b></span>
+      <span>웨이브 <b id="wave">0</b>/20</span>
+    </div>
+  </header>
+  <canvas id="map" width="640" height="440"></canvas>
+  <div class="bar">
+    <button class="tower" data-type="arrow"><span>1 · 궁수탑</span><small>50 · 빠른 단일 공격</small></button>
+    <button class="tower" data-type="cannon"><span>2 · 대포탑</span><small>100 · 느린 범위 공격</small></button>
+    <button class="tower" data-type="frost"><span>3 · 서리탑</span><small>75 · 적 둔화</small></button>
+    <span class="spacer"></span>
+    <button id="speed-btn">속도 1x</button>
+    <button id="wave-btn">웨이브 시작 ▶</button>
+  </div>
+  <div id="info"></div>
+  <p class="help">
+    탑을 고른 뒤 길이 아닌 칸을 눌러 설치하세요. 설치된 탑을 누르면 업그레이드(U)·판매(S)할 수 있습니다.<br>
+    Space 웨이브 시작 · F 배속 · Esc 선택 해제 · 20웨이브를 버티면 승리.
+  </p>
+</main>
+<script src="game.js"></script>
+</body>
+</html>
