@@ -1,26 +1,48 @@
 # Ember Keep
 
-탑을 세우고 업그레이드해 길을 따라 몰려오는 적에게서 성을 지키는 타워 디펜스 웹게임입니다. 20웨이브를 버티면 승리합니다. 최고 기록은 브라우저에 저장됩니다.
+A small tower defense game for the browser. Foes march down a winding road toward a keep whose flame is your life: build archers, cannons and frost towers on the grass, upgrade them to unlock their specials, and unleash the Ember burst when the road is full. Hold for 20 waves. A full game takes ten to fifteen minutes (less at 3x speed), and it plays by touch on a phone or with mouse and keyboard.
 
-## 조작
+## How to play
 
-| 입력 | 동작 |
-| --- | --- |
-| 1 / 2 / 3 | 궁수탑 / 대포탑 / 서리탑 선택 |
-| 클릭 / 탭 | 탑 설치, 설치된 탑 선택 |
-| U / S | 선택한 탑 업그레이드 / 판매(투자액의 70%) |
-| Space | 웨이브 시작 |
-| F | 배속 (1x → 2x → 3x) |
-| Esc | 선택 해제 |
+- Pick a tower, then tap or click a grass tile to build it. Tap a built tower to upgrade or sell it. Gold spent since the last wave started is refunded in full, so a misplaced tower costs nothing.
+- **Start** sends the next wave. The line above the buttons says what is coming: Rush waves are mostly Runners, Siege waves bring armored Brutes, and waves 10 and 20 bring a Warlord.
+- Kills charge the **Ember burst**. When it is ready, fire it to burn every foe on the map.
+- Every foe that reaches the keep dims its flame. When the flame is out, the game is over. Your best result is kept in the browser's `localStorage`.
 
-## 탑
+| Tower | Cost | What it does | At level 3 |
+|---|---|---|---|
+| Archer | 50 | Fast single shots | Twin shot: hits two foes at once |
+| Cannon | 100 | Slow blast that hits a group and cracks armor | Scorch: blasts set foes on fire |
+| Frost | 75 | Slows what it hits | Deep freeze: chills a whole group |
 
-| 탑 | 비용 | 특징 |
-| --- | --- | --- |
-| 궁수탑 | 50 | 빠른 단일 공격 |
-| 대포탑 | 100 | 느리지만 범위 피해 |
-| 서리탑 | 75 | 맞은 적을 둔화 |
+| Key | Action |
+|---|---|
+| 1 / 2 / 3 | Pick Archer / Cannon / Frost |
+| Arrow keys, Enter | Move a cursor over the map, build or select there |
+| U / S / X | Upgrade / sell / close the selected tower (Esc also closes) |
+| Space | Start the next wave |
+| E | Ember burst |
+| F / M | Speed (1x, 2x, 3x) / sound on or off |
 
-탑은 최대 3레벨까지 업그레이드됩니다. 적은 졸개·질주병(웨이브 3~)·중갑병(웨이브 5~)이 나오고, 10·20웨이브에는 보스가 등장합니다.
+## Run it locally
 
-빌드 과정 없이 `index.html`을 브라우저로 열면 바로 실행됩니다.
+Open `game/index.html` in a browser, or serve the folder:
+
+```
+cd game
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `game/` | The game: `index.html`, `style.css`, `game.js` (canvas drawing and WebAudio sound, all made in code). No build step, no outside requests |
+| `media/cover.png` | The cover image, 1280×720 |
+| `RECIPE.md` | How the game was made |
+
+## Forkomos
+
+This game is made for [Forkomos](http://heeon-macbookair.tail19d071.ts.net:3100/), a place to publish browser games made with AI tools, play them, and fork them. Its layout follows the [Forkomos starter template](https://github.com/HeewonChae/forkomos-starter), and the [creator docs](http://heeon-macbookair.tail19d071.ts.net:3100/docs) explain how to publish your own.
+
+Released under the MIT License (see `LICENSE`).
