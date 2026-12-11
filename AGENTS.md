@@ -40,7 +40,7 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
 ### The player
 
 - The game runs inside an iframe on its own isolated address. It cannot read the main site's cookies or call its API.
-- Pop-ups, form submissions and navigating the top page are blocked. `alert()`, `confirm()` and `prompt()` work. An iframe inside the game can open only the game's own HTML pages.
+- Pop-ups, form submissions and navigating the top page are blocked. That includes `<form method="dialog">`: close dialogs and sheets with plain buttons and `dialog.close()`. `alert()`, `confirm()` and `prompt()` work. An iframe inside the game can open only the game's own HTML pages.
 - `localStorage` and IndexedDB work and are kept per game.
 - Keyboard input reaches the game only after the player has clicked or tapped inside it. Esc leaves fullscreen, so never make Esc the only way to do something.
 - Start sound only after the player's first tap, click or key press. Browsers block sound before that.
@@ -57,7 +57,7 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
 - Build the play screen as an adaptive UI: it adapts to the window's shape and size, it does not just shrink.
   - Lay it out again for the shape. A tall window stacks the play area and the controls; a wide window puts panels beside the play area. Change the layout at a ratio (for example when the window becomes wider than tall), not at fixed device sizes.
   - Use the whole window. Do not draw a fixed-size picture with empty bars around it. If the play area needs a fixed ratio, give the leftover space to the HUD, the controls or the background.
-  - Keep things usable at every size: text stays readable (about 14 px or more on a phone), touch targets stay at least 44 px, and nothing important sits under a notch or at the very edge.
+  - Keep things usable at every size: text stays readable (about 14 px or more on a phone), touch targets stay at least 44 px, and nothing important sits under a notch or at the very edge. On a dense board whose cells cannot be that large on a phone, make a wrong tap cheap to undo.
   - When the window changes during play (the phone is turned, the browser is resized, fullscreen starts or ends), keep the game's state and lay it out again without a restart.
   - Check it at an upright phone (375×667), the same phone on its side (667×375), a small phone (320×568) and a desktop window (1280×800).
 - Tag the game **Mobile friendly** only if it really plays by touch on a small screen: touch controls, readable text, no need for a keyboard. Otherwise it is PC only.
