@@ -50,6 +50,16 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
 ### Screen and input
 
 - The player has no fixed size. On the game's page it is 4:3 on wide screens and 9:16 on phones held upright (16:9 for Landscape games), and it goes fullscreen when someone presses play. Make the game fill its window and follow `resize`. Size everything from the window (`innerWidth` and `innerHeight`, or 100% of the page), and make it work from a phone held upright (about 320×568) to a wide desktop window.
+- The platform plays the game in fullscreen on both desktop and mobile. Pressing play opens fullscreen, and the player keeps a button to leave it and come back; after leaving, play continues inside the frame on the page.
+  - Design for the whole screen first: a desktop monitor (16:9, 16:10 or wider) and a phone screen (tall and narrow upright, long and low on its side). The frame on the page is the smaller case.
+  - Entering and leaving fullscreen is a `resize` like any other. Do not pause, restart or reload because of it.
+  - Do not add your own fullscreen button and do not call `requestFullscreen()` yourself: the player already handles fullscreen, the back gesture and the screen orientation, and a second fullscreen inside it breaks the turned drawing on iPhones.
+- Build the play screen as an adaptive UI: it adapts to the window's shape and size, it does not just shrink.
+  - Lay it out again for the shape. A tall window stacks the play area and the controls; a wide window puts panels beside the play area. Change the layout at a ratio (for example when the window becomes wider than tall), not at fixed device sizes.
+  - Use the whole window. Do not draw a fixed-size picture with empty bars around it. If the play area needs a fixed ratio, give the leftover space to the HUD, the controls or the background.
+  - Keep things usable at every size: text stays readable (about 14 px or more on a phone), touch targets stay at least 44 px, and nothing important sits under a notch or at the very edge.
+  - When the window changes during play (the phone is turned, the browser is resized, fullscreen starts or ends), keep the game's state and lay it out again without a restart.
+  - Check it at an upright phone (375×667), the same phone on its side (667×375), a small phone (320×568) and a desktop window (1280×800).
 - Tag the game **Mobile friendly** only if it really plays by touch on a small screen: touch controls, readable text, no need for a keyboard. Otherwise it is PC only.
 - A Mobile friendly game picks a screen orientation when it is deployed. On a phone, fullscreen play turns to it. On iPhones the platform draws the game turned instead, so the game gets a landscape-sized window while the phone is held upright.
 
@@ -130,7 +140,7 @@ The template's `LICENSE` is CC0 1.0, which the platform accepts: it can stay, an
 
 - [ ] `game/index.html` runs by itself, with relative paths only.
 - [ ] `game/` holds only files the game loads, within the limits.
-- [ ] The game fills its window and follows `resize`. If it is Mobile friendly, it plays by touch.
+- [ ] The play screen adapts to the window: checked upright, sideways, small and wide, with no empty bars, no overflow and no restart on resize. If it is Mobile friendly, it plays by touch.
 - [ ] `media/` has a cover image (and a preview video if wanted) in the formats above.
 - [ ] `RECIPE.md` matches the game as it is now, in English when possible, with no empty headings and no secrets.
 - [ ] `LICENSE` is on the list in "License", and the owner has the rights to every asset.
