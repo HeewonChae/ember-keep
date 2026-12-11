@@ -89,9 +89,11 @@ Files go directly in `media/` (not in subfolders). Commit them normally, not wit
 | File | Format | Size | Notes |
 |---|---|---|---|
 | Cover image (required for the first deploy) | PNG, JPEG or WebP | Shown at 16:9. A 16:9 file such as 1280×720 is shown whole; other shapes are cropped to the middle. Up to 2 MB after cropping | Shown on cards, on the game's page and when the link is shared. No small text: cards are small |
-| Preview video (optional) | MP4 or WebM. H.264 MP4 plays in most browsers. No GIF | Up to 5 MB, about 10 seconds of 720p | Plays muted on the card, so put the best moment first |
+| Preview video (optional, recommended) | MP4 or WebM. H.264 MP4 plays in most browsers. No GIF | Up to 5 MB, about 10 seconds of 720p | Plays muted on the card, so put the best moment first |
 
 The first deploy takes the first image and the first video by name. Later deploys take a file only when it has changed.
+
+A preview video is optional, but cards play it and it is what makes people open a game, so offer to make one. When the game's look or play changes a lot, make a new cover and a new video: an old one that no longer matches the game is worse than none, so remove it.
 
 Text fields on the game's page:
 
