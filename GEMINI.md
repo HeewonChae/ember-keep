@@ -22,7 +22,8 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
 1. Before you write code, read the standards below and check that the plan fits them.
 2. Keep the game working after every change. Test it by serving `game/` with any static server (for example `python3 -m http.server` inside `game/`) and opening it in a browser: the platform serves the folder the same way, from its root.
 3. A task that changes the game is not finished until `RECIPE.md` describes the game as it is now. Update it before you report that you are done (see "Recipe").
-4. Before the owner publishes, go through "Before publishing" at the end.
+4. When the owner asks you to commit and push, write a one-line message that says what changed for players (the first line fills "What changed" on the deploy page). The repository is public: before the first commit, check `git config user.email`, and if it is a personal address, ask the owner whether to use their GitHub noreply address (`NUMBER+NAME@users.noreply.github.com`) instead.
+5. Before the owner publishes, go through "Before publishing" at the end.
 
 ## Game standards
 
