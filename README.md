@@ -40,6 +40,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 | `game/` | The game: `index.html`, `style.css`, `game.js` (pixel art and WebAudio sound, all made in code) and `ember-pixel.otf`, the game's pixel font. No build step, no outside requests |
 | `tools/pixel-font/` | The letter grids the pixel font is built from, and the script that builds it |
 | `media/cover.png` | The cover image, 1280×720 |
+| `media/gameplay.mp4` | The preview video: 10 seconds, 1280×720, H.264 |
 | `RECIPE.md` | How the game was made |
 
 ## Forkomos

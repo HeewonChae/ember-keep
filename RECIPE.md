@@ -1,6 +1,6 @@
 ## Tools
 
-Claude Code with Claude Fable 5.2 and Claude Opus 5.5 (Opus wrote the first version and the pixel-art look); headless Chrome driven by Playwright played full games to tune it and rendered the cover, and opentype.js builds the pixel font.
+Claude Code with Claude Fable 5.2 and Claude Opus 5.5 (Opus wrote the first version and the pixel-art look); headless Chrome driven by Playwright played full games to tune it and rendered the cover and the frames of the preview video (put together with AVFoundation), and opentype.js builds the pixel font.
 
 ## Concept
 
@@ -25,7 +25,7 @@ Dropped along the way:
 - Turning tower sprites to aim. A rotated bitmap smears its pixels, so the barrel is drawn as a line of pixels instead and the rest of the tower stays still.
 - The pixel font for every line of text. Capitals in blocky letters are slow to read in a sentence, so sentences stay in the system font and the pixel font is for titles, numbers and buttons.
 
-What could come next: a second map, an endless mode after wave 20, a choice between two specials at level 3, and a preview video that shows the pixel-art look.
+What could come next: a second map, an endless mode after wave 20, and a choice between two specials at level 3.
 
 ## Game flow
 
