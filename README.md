@@ -37,7 +37,8 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 | Path | What it is |
 |---|---|
-| `game/` | The game: `index.html`, `style.css`, `game.js` (canvas drawing and WebAudio sound, all made in code). No build step, no outside requests |
+| `game/` | The game: `index.html`, `style.css`, `game.js` (pixel art and WebAudio sound, all made in code) and `ember-pixel.otf`, the game's pixel font. No build step, no outside requests |
+| `tools/pixel-font/` | The letter grids the pixel font is built from, and the script that builds it |
 | `media/cover.png` | The cover image, 1280×720 |
 | `RECIPE.md` | How the game was made |
 

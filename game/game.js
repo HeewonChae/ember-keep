@@ -19,7 +19,11 @@ const EMBER_PER_KILL = 3;
 const BURST_SPEED = 620;
 const BURN_TIME = 3;
 const CHILL_AREA = 46;
-const MIN_TEXT_PX = 12;
+const MIN_TEXT_PX = 14;
+const SPRITE_PX = 2; // map units per sprite pixel, before it is rounded to whole screen pixels
+const MAX_PARTICLES = 384;
+const POP_TIME = 0.2;
+const HIT_FLASH = 0.08;
 const BEST_KEY = "ember-keep.best";
 const BEST_LIVES_KEY = "ember-keep.bestLives";
 const MUTE_KEY = "ember-keep.muted";
@@ -30,7 +34,7 @@ const MUTE_KEY = "ember-keep.muted";
 // road runs top to bottom and nothing about the simulation changes.
 const WAYPOINTS = [[-1, 2], [3, 2], [3, 8], [8, 8], [8, 2], [12, 2], [12, 7], [16, 7]];
 let tall = null;
-let COLS, ROWS, W, H, pathCells, pathPts, segLen, pathLength, goal, keep;
+let COLS, ROWS, W, H, pathCells, pathPts, segLen, pathLength, goal, keep, entry;
 
 function buildPath() {
   COLS = tall ? SHORT : LONG;
@@ -38,6 +42,7 @@ function buildPath() {
   W = COLS * T;
   H = ROWS * T;
   const corners = WAYPOINTS.map(([c, r]) => (tall ? [r, c] : [c, r]));
+  entry = { c: corners[0][0], r: corners[0][1], dc: Math.sign(corners[0][0] - corners[1][0]), dr: Math.sign(corners[0][1] - corners[1][1]) };
   pathCells = new Set();
   for (let k = 0; k < corners.length - 1; k++) {
     let [c, r] = corners[k];
@@ -78,10 +83,10 @@ const TOWER_KEYS = ["arrow", "cannon", "frost"];
 
 // armor is taken off every hit, so many small hits do little to a Brute.
 const ENEMIES = {
-  grunt: { name: "Grunt", hp: 40, speed: 48, reward: 6, color: "#d1495b", r: 10, dmg: 1, armor: 0 },
-  runner: { name: "Runner", hp: 24, speed: 92, reward: 5, color: "#edae49", r: 8, dmg: 1, armor: 0 },
-  tank: { name: "Brute", hp: 170, speed: 30, reward: 15, color: "#8d6a9f", r: 14, dmg: 2, armor: 5 },
-  boss: { name: "Warlord", hp: 700, speed: 26, reward: 100, color: "#5b2a86", r: 18, dmg: 10, armor: 8 },
+  grunt: { name: "Grunt", hp: 40, speed: 48, reward: 6, r: 10, dmg: 1, armor: 0 },
+  runner: { name: "Runner", hp: 24, speed: 92, reward: 5, r: 8, dmg: 1, armor: 0 },
+  tank: { name: "Brute", hp: 170, speed: 30, reward: 15, r: 14, dmg: 2, armor: 5 },
+  boss: { name: "Warlord", hp: 700, speed: 26, reward: 100, r: 18, dmg: 10, armor: 8 },
 };
 
 function towerStats(t) {
@@ -121,6 +126,269 @@ function buildWave(n) {
 }
 // Health grows gently for ten waves, then an extra term makes the second half a real climb.
 const hpScale = (n) => 1 + 0.25 * (n - 1) + 0.025 * (n - 1) ** 2 + 0.12 * Math.max(0, n - 10) ** 2;
+
+// ---------- pixel sprites ----------
+// Each foe is a small pixel grid ('.' is empty) drawn once into its own canvas at startup. A dark
+// outline is added around the shape, and the last two rows (the legs) swap between two walk frames.
+// Every frame also gets a frost-tinted copy (slowed) and a white copy (the flash when hit).
+const OUTLINE = "#140c10";
+const SPRITES = {
+  grunt: {
+    stride: 8,
+    colors: { r: "#d1495b", d: "#93303f", l: "#f2848f", w: "#ffffff", k: "#1a0f14", h: "#efe2bf", m: "#4a1019" },
+    debris: "rdl",
+    body: [
+      ".h......h.",
+      ".hh....hh.",
+      "..rrrrrr..",
+      ".rllrrrrd.",
+      "rlwkrrwkrd",
+      "rrwwrrwwrd",
+      "rrrrrrrrrd",
+      "rrrmmmmrrd",
+      ".rrrrrrrd.",
+      "..rddddd..",
+    ],
+    legs: [["..mm..mm..", ".mm....mm."], ["...mm.mm..", "...mm.mm.."]],
+  },
+  runner: {
+    stride: 9,
+    colors: { y: "#edae49", o: "#b5761f", l: "#ffd98a", w: "#ffffff", k: "#1a0f14", n: "#6b3a12" },
+    debris: "yol",
+    body: [
+      "y.......y",
+      "yy.....yy",
+      "yly...yyo",
+      ".yyyyyyo.",
+      ".ywkyywko",
+      ".yyyyyyyo",
+      "..yynyyo.",
+      "...yyyo..",
+      "..oyyyyo.",
+    ],
+    legs: [[".o.....o.", "o.......o"], ["...o.o...", "...o.o..."]],
+  },
+  tank: {
+    stride: 10,
+    colors: { a: "#d8cfe0", A: "#8f84a0", e: "#ff6b6b", p: "#8d6a9f", P: "#5e4470" },
+    debris: "pPA",
+    body: [
+      "...aaaaaaaa...",
+      "..aAAAAAAAAa..",
+      "..aAeeAAeeAa..",
+      "..aAAAAAAAAa..",
+      ".ppaaaaaaaaPP.",
+      "pppppppppppPPP",
+      "paappppppppaaP",
+      "paappppppppaaP",
+      "pppppAAAAppPPP",
+      ".ppppAaaAppPP.",
+      "..ppppppppPP..",
+    ],
+    legs: [["..PPP....PPP..", ".PPP......PPP."], ["...PPP..PPP...", "...PPP..PPP..."]],
+  },
+  boss: {
+    stride: 12,
+    colors: {
+      v: "#6a33a0", V: "#3d1b5e", L: "#8f5cc4", e: "#ffb36b", w: "#ffffff", m: "#1a0f14",
+      g: "#ffd166", G: "#c9962e", r: "#ff5a5a", c: "#2b1240", s: "#c9962e",
+    },
+    debris: "vVLg",
+    body: [
+      "....g...gg...g....",
+      "....gg..gg..gg....",
+      "....gggggggggg....",
+      "....gGrGGGGrGg....",
+      "...vvvvvvvvvvvV...",
+      "..vLLvvvvvvvvvVV..",
+      "..vLeevvvvveevVV..",
+      "..vvvvvvvvvvvvVV..",
+      "..vvvmwmmmmwmvVV..",
+      "...vvvvvvvvvvVV...",
+      ".csssvvvvvvvvsssc.",
+      "ccvvvvvvvvvvvvvVcc",
+      "ccvvvvvvvvvvvvvVcc",
+      "ccvvvvggggggvvvVcc",
+      "c.vvvvvGGvvvvvVV.c",
+      "..VvvvvvvvvvvvVV..",
+    ],
+    legs: [["...VVVV....VVVV...", "..VVVV......VVVV.."], ["....VVVV..VVVV....", "....VVVV..VVVV...."]],
+  },
+};
+const BURN_SPRITE = {
+  colors: { o: "#ff7a1a", y: "#ffd166", W: "#fff6d5" },
+  frames: [
+    ["..o..", ".oo..", ".oyo.", "oyyyo", "oyWyo", ".ooo."],
+    ["..o..", "..oo.", ".oyo.", "oyyyo", "oyWyo", ".ooo."],
+  ],
+};
+const CHILL_TINT = [143, 220, 255];
+
+// Towers: a 16-pixel stone base (gold trim at level 3), a head drawn over the barrel, and the barrel
+// itself, which is drawn as a line of pixels so it can turn. barrel and thick are in sprite pixels.
+const TOWER_ART = {
+  arrow: {
+    stone: "#4a3b2e", barrel: 8, thick: 2,
+    colors: { y: "#f4d35e", o: "#c9962e", W: "#fff6d5" },
+    head: [".yyyy.", "yWyyyo", "yyyyyo", "yyyyyo", "yyyyoo", ".oooo."],
+  },
+  cannon: {
+    stone: "#3b302a", barrel: 8, thick: 5,
+    colors: { o: "#ee964b", L: "#ffc48a", S: "#b8652a", R: "#ff5a1f" },
+    head: ["..oooo..", ".oLooos.", "oLoooooS", "oooooooS", "oooooooS", "ooooooSS", ".ooooSS.", "..oSSS.."],
+    topHead: ["..oooo..", ".oLooos.", "oLoooooS", "oooRRooS", "oooRRooS", "ooooooSS", ".ooooSS.", "..oSSS.."],
+  },
+  frost: {
+    stone: "#34404a", barrel: 7, thick: 3,
+    colors: { i: "#7ad3ff", W: "#e0f7ff", d: "#3e8fc0" },
+    head: ["....i....", "...iWi...", "..iWiii..", ".iWiiiid.", "iiiiiiiid", ".iiiiiid.", "..iiidd..", "...idd...", "....d...."],
+  },
+};
+const TRIM = ["#5a4a3f", "#d9a441"];
+
+// Bricks inside two pixels of trim and outline; light from the top left.
+function towerBaseRows() {
+  const rows = [];
+  for (let y = 0; y < 16; y++) {
+    let row = "";
+    for (let x = 0; x < 16; x++) {
+      const brick = y === 5 || y === 9 || ((y < 5 || y > 9) && x === 7) || (y > 5 && y < 9 && (x === 4 || x === 10));
+      if (x === 0 || y === 0 || x === 15 || y === 15) row += "k";
+      else if (x === 1 || y === 1 || x === 14 || y === 14) row += "t";
+      else if (x === 13 || y === 13) row += "d";
+      else if (x === 2 || y === 2) row += "h";
+      else row += brick ? "m" : "s";
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function makeKeep() {
+  const n = 27, c = 13;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = n;
+  const g = cv.getContext("2d");
+  const disc = (r, color) => {
+    g.fillStyle = color;
+    for (let y = -r; y <= r; y++) { const h = Math.floor(Math.sqrt((r + 0.5) ** 2 - y * y)); g.fillRect(c - h, c + y, h * 2 + 1, 1); }
+  };
+  // Eight battlements on a ring, then the wall and the fire pit.
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const bx = Math.round(c + Math.cos(a) * 10) - 2, by = Math.round(c + Math.sin(a) * 10) - 2;
+    g.fillStyle = OUTLINE; g.fillRect(bx - 1, by - 1, 6, 6);
+    g.fillStyle = "#6f6156"; g.fillRect(bx, by, 4, 4);
+    g.fillStyle = "#8c7b6b"; g.fillRect(bx, by, 4, 1);
+  }
+  disc(10, OUTLINE);
+  disc(9, "#8c7b6b");
+  g.fillStyle = "#a8988a";
+  for (let y = -8; y <= -5; y++) g.fillRect(c - 6 - y, c + y, 3, 1);
+  g.fillStyle = "#6f6156";
+  for (const [x, y] of [[-7, 2], [-6, 5], [6, -4], [7, 1], [3, 7], [-2, -8], [5, 6]]) g.fillRect(c + x, c + y, 2, 1);
+  disc(6, OUTLINE);
+  disc(5, "#3a2c22");
+  return cv;
+}
+let KEEP_SPRITE = null;
+
+function rgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mix(hex, to, f) {
+  const c = rgb(hex);
+  return `rgb(${c.map((v, i) => Math.round(v + (to[i] - v) * f)).join(",")})`;
+}
+
+// recolor maps a palette color to the one drawn; the outline keeps its color.
+function makeSprite(rows, colors, outline, recolor) {
+  const pad = outline ? 1 : 0;
+  const w = rows[0].length, h = rows.length;
+  const cv = document.createElement("canvas");
+  cv.width = w + pad * 2;
+  cv.height = h + pad * 2;
+  const g = cv.getContext("2d");
+  const filled = (x, y) => y >= 0 && y < h && x >= 0 && x < w && rows[y][x] !== ".";
+  for (let y = -pad; y < h + pad; y++) {
+    for (let x = -pad; x < w + pad; x++) {
+      if (filled(x, y)) g.fillStyle = recolor(colors[rows[y][x]]);
+      else if (outline && (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1))) g.fillStyle = OUTLINE;
+      else continue;
+      g.fillRect(x + pad, y + pad, 1, 1);
+    }
+  }
+  return cv;
+}
+
+// img[variant * 2 + frame]: variant 0 normal, 1 slowed, 2 hit flash.
+function buildSprites() {
+  const variants = [(c) => c, (c) => mix(c, CHILL_TINT, 0.55), () => "#ffffff"];
+  for (const sp of Object.values(SPRITES)) {
+    sp.img = [];
+    for (const recolor of variants) for (const legs of sp.legs) sp.img.push(makeSprite(sp.body.concat(legs), sp.colors, true, recolor));
+    sp.debrisIds = [...sp.debris].map((k) => colorId(sp.colors[k]));
+  }
+  BURN_SPRITE.img = BURN_SPRITE.frames.map((rows) => makeSprite(rows, BURN_SPRITE.colors, false, (c) => c));
+  const baseRows = towerBaseRows();
+  for (const art of Object.values(TOWER_ART)) {
+    const stone = { k: OUTLINE, s: art.stone, m: mix(art.stone, [20, 14, 10], 0.45), h: mix(art.stone, [255, 240, 220], 0.18), d: mix(art.stone, [10, 8, 6], 0.35) };
+    art.base = TRIM.map((t) => makeSprite(baseRows, { ...stone, t }, false, (c) => c));
+    art.heads = [art.head, art.topHead || art.head].map((rows) => makeSprite(rows, art.colors, true, (c) => c));
+  }
+  KEEP_SPRITE = makeKeep();
+}
+
+// ---------- particles ----------
+// Pixel debris lives in fixed typed arrays, so a screen full of kills allocates nothing per frame.
+// When all slots are in use the oldest particle is replaced.
+let pX = new Float32Array(MAX_PARTICLES);
+let pY = new Float32Array(MAX_PARTICLES);
+let pVX = new Float32Array(MAX_PARTICLES);
+let pVY = new Float32Array(MAX_PARTICLES);
+const pT = new Float32Array(MAX_PARTICLES);
+const pLife = new Float32Array(MAX_PARTICLES);
+const pSize = new Uint8Array(MAX_PARTICLES);
+const pGrav = new Float32Array(MAX_PARTICLES);
+const pColor = new Uint8Array(MAX_PARTICLES);
+let pNext = 0;
+const palette = [];
+const paletteIds = new Map();
+
+function colorId(color) {
+  let id = paletteIds.get(color);
+  if (id === undefined) {
+    id = palette.length;
+    palette.push(color);
+    paletteIds.set(color, id);
+  }
+  return id;
+}
+
+// size is in sprite pixels; grav pulls down the screen (negative floats up).
+function particle(x, y, vx, vy, life, size, color, grav = 0) {
+  const i = pNext;
+  pNext = (pNext + 1) % MAX_PARTICLES;
+  pX[i] = x; pY[i] = y; pVX[i] = vx; pVY[i] = vy;
+  pT[i] = life; pLife[i] = life; pSize[i] = size; pColor[i] = color; pGrav[i] = grav;
+}
+
+function stepParticles(dt) {
+  for (let i = 0; i < MAX_PARTICLES; i++) {
+    if (pT[i] <= 0) continue;
+    pT[i] -= dt;
+    pVY[i] += pGrav[i] * dt;
+    pX[i] += pVX[i] * dt;
+    pY[i] += pVY[i] * dt;
+  }
+}
+
+const FX = {
+  ember: colorId("#ffb36b"), fire: colorId("#ff7a1a"), gold: colorId("#ffd166"), white: colorId("#fff6d5"),
+  smoke: colorId("#5e544c"), ash: colorId("#8a7d70"), ice: colorId("#bdf0ff"), frost: colorId("#7ad3ff"),
+};
 
 // ---------- sound ----------
 // Everything is synthesized. The context is created on the first input, as browsers require.
@@ -231,6 +499,7 @@ function reset() {
   enemies = [];
   shots = [];
   effects = [];
+  pT.fill(0);
   queue = [];
   spawnT = 0;
   ember = 0;
@@ -309,18 +578,39 @@ function fireBurst() {
 // ---------- simulation ----------
 function floatText(text, x, y, color, t = 0.8, size = 15) { effects.push({ kind: "text", text, x, y, color, t, size }); }
 
-function sparks(x, y, color, n, power = 1) {
+const EMBER_BITS = [FX.ember, FX.fire, FX.gold];
+const SCORCH_BITS = [FX.fire, FX.gold, FX.white];
+const ICE_BITS = [FX.ice, FX.frost, FX.white];
+
+// Pixel bits thrown up and out from a point, falling back down. colors are palette ids.
+function debris(x, y, colors, n, power = 1, grav = 320) {
   for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2, v = (40 + Math.random() * 90) * power;
-    effects.push({ kind: "spark", x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0.3 + Math.random() * 0.3, color });
+    const a = Math.random() * Math.PI * 2, v = (50 + Math.random() * 100) * power;
+    particle(x, y, Math.cos(a) * v, Math.sin(a) * v - 50 * power, 0.35 + Math.random() * 0.35, Math.random() < 0.35 ? 2 : 1, colors[i % colors.length], grav);
+  }
+}
+
+function smoke(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    particle(x + (Math.random() - 0.5) * 8, y + (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 16, -14 - Math.random() * 14,
+      0.45 + Math.random() * 0.3, Math.random() < 0.4 ? 3 : 2, Math.random() < 0.5 ? FX.smoke : FX.ash, 0);
+  }
+}
+
+// Short bits that carry on in the direction the shot was flying.
+function hitSparks(x, y, ux, uy, color, n) {
+  for (let i = 0; i < n; i++) {
+    const v = 60 + Math.random() * 70;
+    particle(x, y, (ux + (Math.random() - 0.5) * 1.4) * v, (uy + (Math.random() - 0.5) * 1.4) * v, 0.12 + Math.random() * 0.12, 1, color, 0);
   }
 }
 
 // pierce skips armor: fire (burning and the ember burst) does.
-function damage(e, amount, pierce) {
+// flash is off for burn ticks, which land every frame and would keep the foe white.
+function damage(e, amount, pierce, flash = true) {
   if (e.dead) return;
   e.hp -= pierce ? amount : Math.max(1, amount - e.armor);
-  e.flash = 0.08;
+  if (flash) e.flash = HIT_FLASH;
   if (e.hp > 0) return;
   e.dead = true;
   kills++;
@@ -330,14 +620,18 @@ function damage(e, amount, pierce) {
     if (ember >= EMBER_FULL) sfx("ready");
   }
   floatText(`+${e.reward}`, e.x, e.y - 12, "#ffd166");
+  const sp = SPRITES[e.type];
+  effects.push({ kind: "pop", x: e.x, y: e.y, r: sp.img[0].width >> 1, t: POP_TIME });
   if (e.type === "boss") {
-    sparks(e.x, e.y, e.color, 40, 1.8);
-    sparks(e.x, e.y, "#ffb36b", 20, 1.4);
-    effects.push({ kind: "boom", x: e.x, y: e.y, r: 70, t: 0.5 });
+    debris(e.x, e.y, sp.debrisIds, 36, 1.6);
+    debris(e.x, e.y, EMBER_BITS, 16, 1.3);
+    smoke(e.x, e.y, 6);
+    effects.push({ kind: "boom", x: e.x, y: e.y, r: 70, t: 0.5, life: 0.5 });
     shake = Math.max(shake, 0.5);
     sfx("boss");
   } else {
-    sparks(e.x, e.y, e.color, 8);
+    debris(e.x, e.y, sp.debrisIds, 10);
+    smoke(e.x, e.y, 2);
     sfx("kill", 0.06);
   }
 }
@@ -373,8 +667,8 @@ function step(dt) {
     e.slowT = Math.max(0, e.slowT - dt);
     if (e.burnT > 0) {
       e.burnT -= dt;
-      damage(e, e.burnDps * dt, true);
-      if (Math.random() < dt * 8) effects.push({ kind: "spark", x: e.x, y: e.y - e.r, vx: (Math.random() - 0.5) * 20, vy: -40, t: 0.35, color: "#ffb36b" });
+      damage(e, e.burnDps * dt, true, false);
+      if (Math.random() < dt * 8) particle(e.x + (Math.random() - 0.5) * 8, e.y - e.r - 4, (Math.random() - 0.5) * 20, -40, 0.35, 1, FX.ember);
       if (e.dead) continue;
     }
     e.d += e.speed * (e.slowT > 0 ? 1 - e.slowAmt : 1) * dt;
@@ -427,13 +721,15 @@ function step(dt) {
     t.cd = s.rate;
     t.kick = 1;
     const top = t.level === MAX_LEVEL;
+    const ux = Math.cos(t.angle), uy = Math.sin(t.angle);
     for (const aim of top && t.type === "arrow" && second ? [target, second] : [target]) {
       shots.push({
-        x: t.x + Math.cos(t.angle) * 14, y: t.y + Math.sin(t.angle) * 14,
+        x: t.x + ux * 14, y: t.y + uy * 14, ux, uy, trav: 0,
         target: aim, tx: aim.x, ty: aim.y, speed: TOWERS[t.type].speed,
         dmg: s.dmg, splash: s.splash, slow: s.slow, slowTime: s.slowTime, type: t.type, top,
       });
     }
+    if (t.type === "cannon") smoke(t.x + ux * 18, t.y + uy * 18, 2);
     sfx(t.type, t.type === "cannon" ? 0.08 : 0.05);
   }
 
@@ -443,8 +739,11 @@ function step(dt) {
     const dist = Math.hypot(dx, dy);
     const stepLen = sh.speed * dt;
     if (dist > stepLen) {
-      sh.x += (dx / dist) * stepLen;
-      sh.y += (dy / dist) * stepLen;
+      sh.ux = dx / dist;
+      sh.uy = dy / dist;
+      sh.x += sh.ux * stepLen;
+      sh.y += sh.uy * stepLen;
+      sh.trav += stepLen;
       continue;
     }
     sh.done = true;
@@ -454,14 +753,20 @@ function step(dt) {
         damage(e, sh.dmg);
         if (sh.top && !e.dead) ignite(e, sh.dmg * 0.25);
       }
-      effects.push({ kind: "boom", x: sh.tx, y: sh.ty, r: sh.splash, t: 0.35 });
+      effects.push({ kind: "boom", x: sh.tx, y: sh.ty, r: sh.splash, t: 0.35, life: 0.35, top: sh.top });
+      debris(sh.tx, sh.ty, sh.top ? SCORCH_BITS : EMBER_BITS, 8, 0.8, 200);
+      smoke(sh.tx, sh.ty, 3);
     } else if (!sh.target.dead) {
+      hitSparks(sh.target.x, sh.target.y, sh.ux, sh.uy, sh.slow ? FX.ice : FX.white, 3);
       damage(sh.target, sh.dmg);
       if (sh.slow) {
         for (const e of enemies) {
           if (e === sh.target || (sh.top && !e.dead && Math.hypot(e.x - sh.tx, e.y - sh.ty) <= CHILL_AREA)) chill(e, sh.slow, sh.slowTime);
         }
-        if (sh.top) effects.push({ kind: "frost", x: sh.tx, y: sh.ty, r: CHILL_AREA, t: 0.3 });
+        if (sh.top) {
+          effects.push({ kind: "frost", x: sh.tx, y: sh.ty, r: CHILL_AREA, t: 0.3 });
+          debris(sh.tx, sh.ty, ICE_BITS, 6, 0.6, 120);
+        }
       }
     }
   }
@@ -481,10 +786,10 @@ function step(dt) {
 }
 
 function stepEffects(dt) {
+  stepParticles(dt);
   for (const fx of effects) {
     fx.t -= dt;
     if (fx.kind === "text") fx.y -= 30 * dt;
-    if (fx.kind === "spark") { fx.x += fx.vx * dt; fx.y += fx.vy * dt; }
   }
   effects = effects.filter((fx) => fx.t > 0);
 }
@@ -559,14 +864,16 @@ function setLayout(nextTall) {
   const swap = (o, a, b) => { const v = o[a]; o[a] = o[b]; o[b] = v; };
   for (const t of towers) { swap(t, "c", "r"); swap(t, "x", "y"); t.angle = Math.PI / 2 - t.angle; }
   for (const e of enemies) swap(e, "x", "y");
-  for (const s of shots) { swap(s, "x", "y"); swap(s, "tx", "ty"); }
-  for (const fx of effects) { swap(fx, "x", "y"); swap(fx, "vx", "vy"); }
+  for (const s of shots) { swap(s, "x", "y"); swap(s, "tx", "ty"); swap(s, "ux", "uy"); }
+  for (const fx of effects) swap(fx, "x", "y");
+  [pX, pY, pVX, pVY] = [pY, pX, pVY, pVX];
   if (hover) swap(hover, "c", "r");
 }
 
 // The canvas covers the whole stage. The map sits in its middle and the space around it is
 // drawn as more grass, so there are no empty bars whatever shape the window has.
-const view = { tile: T, offX: 0, offY: 0, dpr: 1 }; // tile and offsets in CSS pixels
+// scale is device pixels per map unit; px is map units per sprite pixel, a whole number of device pixels.
+const view = { tile: T, offX: 0, offY: 0, dpr: 1, scale: 1, px: SPRITE_PX, top: 0, bottom: 0 }; // tile and offsets in CSS pixels
 function fit() {
   const box = stage.getBoundingClientRect();
   if (!box.width || !box.height) return;
@@ -577,8 +884,14 @@ function fit() {
   view.offX = Math.round((box.width - COLS * view.tile) / 2);
   view.offY = Math.round((box.height - ROWS * view.tile) / 2);
   view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+  view.scale = (view.tile / T) * view.dpr;
+  view.px = Math.max(1, Math.round(SPRITE_PX * view.scale)) / view.scale;
+  // The rows of the stage in map units, with a tile to spare for the shake.
+  view.top = (-view.offY * T) / view.tile - T;
+  view.bottom = ((box.height - view.offY) * T) / view.tile + T;
   canvas.width = Math.round(box.width * view.dpr);
   canvas.height = Math.round(box.height * view.dpr);
+  paintMap();
 }
 addEventListener("resize", fit);
 if (window.ResizeObserver) new ResizeObserver(fit).observe(stage);
@@ -754,251 +1067,384 @@ function updateUi() {
 }
 
 // ---------- rendering ----------
-function flame(x, y, w, h, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x - w, y);
-  ctx.quadraticCurveTo(x - w, y - h * 0.5, x, y - h);
-  ctx.quadraticCurveTo(x + w, y - h * 0.5, x + w, y);
-  ctx.quadraticCurveTo(x, y + w, x - w, y);
-  ctx.fill();
+// Everything on the battlefield is drawn in sprite pixels: view.px map units, which is a whole number
+// of device pixels, so the ground, towers, foes and effects share one grid and stay square as they move.
+const snap = (v) => Math.round(v * view.scale) / view.scale;
+
+// A square of size sprite pixels centred on x, y.
+function pixel(x, y, size) {
+  const s = size * view.px;
+  ctx.fillRect(snap(x - s / 2), snap(y - s / 2), s, s);
 }
 
-function drawMap() {
-  // Tiles beyond the map edge fill the rest of the stage; they are darker and cannot be built on.
-  const padC = Math.ceil(view.offX / view.tile), padR = Math.ceil(view.offY / view.tile);
+// A filled disc, or a ring thick pixels wide, built from rows of sprite pixels; r is in sprite pixels.
+function pixelDisc(x, y, r, thick = 0) {
+  const u = view.px, x0 = snap(x), y0 = snap(y), inR = r - thick;
+  for (let dy = -r; dy <= r; dy++) {
+    const yy = y0 + dy * u;
+    if (yy < view.top || yy > view.bottom) continue;
+    const half = Math.floor(Math.sqrt((r + 0.5) ** 2 - dy * dy));
+    const inner = thick && Math.abs(dy) < inR + 0.5 ? Math.floor(Math.sqrt((inR + 0.5) ** 2 - dy * dy)) : -1;
+    if (inner < 0) { ctx.fillRect(x0 - half * u, yy, (half * 2 + 1) * u, u); continue; }
+    const span = Math.max(1, half - inner);
+    ctx.fillRect(x0 - half * u, yy, span * u, u);
+    ctx.fillRect(x0 + (half - span + 1) * u, yy, span * u, u);
+  }
+}
+
+// A one-pixel frame just inside the box.
+function pixelFrame(x, y, w, h) {
+  const u = view.px, x0 = snap(x), y0 = snap(y), x1 = snap(x + w), y1 = snap(y + h);
+  ctx.fillRect(x0, y0, x1 - x0, u);
+  ctx.fillRect(x0, y1 - u, x1 - x0, u);
+  ctx.fillRect(x0, y0, u, y1 - y0);
+  ctx.fillRect(x1 - u, y0, u, y1 - y0);
+}
+
+function drawSprite(img, x, y) {
+  const u = view.px, w = img.width * u, h = img.height * u;
+  ctx.drawImage(img, snap(x - w / 2), snap(y - h / 2), w, h);
+}
+
+// ---------- ground ----------
+// The ground and the road do not move, so they are painted into mapCache when the layout or the
+// size changes, and each frame copies it in one call.
+const mapCache = document.createElement("canvas");
+const GROUND = {
+  in: ["#344425", "#2f3d22"], out: ["#27331d", "#232e1a"],
+  speck: ["#293620", "#1e2817"], tuft: ["#3d5129", "#2f3d22"], tip: ["#4a6332", "#36452a"],
+  petal: "#e8d9b0", bud: "#d9a441",
+};
+const ROAD = { dirt: "#6b5236", edge: "#4f3d28", rim: "#3e3020", pebble: "#7a5f40", dark: "#5c4630", dash: "#a8865a" };
+
+function rng(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Off the map, the road carries on along its first stretch to the edge of the stage.
+function isRoad(c, r) {
+  if (inMap(c, r)) return pathCells.has(r * COLS + c);
+  if (entry.dc) return r === entry.r && (c - entry.c) * entry.dc >= 0;
+  return c === entry.c && (r - entry.r) * entry.dr >= 0;
+}
+
+function paintMap() {
+  mapCache.width = canvas.width;
+  mapCache.height = canvas.height;
+  const g = mapCache.getContext("2d");
+  g.setTransform(view.scale, 0, 0, view.scale, view.offX * view.dpr, view.offY * view.dpr);
+  const u = view.px, n = Math.floor(T / u);
+  const padC = Math.ceil(view.offX / view.tile) + 1, padR = Math.ceil(view.offY / view.tile) + 1;
   for (let r = -padR; r < ROWS + padR; r++) {
     for (let c = -padC; c < COLS + padC; c++) {
-      const inside = inMap(c, r);
-      const odd = Math.abs(r + c) % 2;
-      ctx.fillStyle = inside ? (odd ? "#2f3d22" : "#344425") : (odd ? "#232e1a" : "#27331d");
-      ctx.fillRect(c * T, r * T, T + 0.5, T + 0.5);
-      // A few tufts, placed by a hash of the tile so they do not flicker or move when the map is mirrored.
-      const seed = Math.abs(Math.min(c, r) * 73 + Math.max(c, r) * 151) % 17;
-      if (seed < 5 && !(inside && pathCells.has(r * COLS + c))) {
-        ctx.fillStyle = "#3d5129";
-        ctx.fillRect(c * T + 6 + seed * 5, r * T + 8 + ((seed * 7) % 22), 3, 5);
-        ctx.fillRect(c * T + 12 + seed * 4, r * T + 11 + ((seed * 7) % 22), 3, 4);
+      const x0 = snap(c * T), y0 = snap(r * T);
+      // Details are placed in the wide layout's coordinates, so turning the map mirrors them exactly.
+      const wc = tall ? r : c, wr = tall ? c : r;
+      const rand = rng(wc * 7919 + wr * 104729 + 17);
+      const dot = (kx, ky, color) => {
+        g.fillStyle = color;
+        g.fillRect(x0 + (tall ? ky : kx) * u, y0 + (tall ? kx : ky) * u, u, u);
+      };
+      const spot = (lo, hi) => lo + Math.floor(rand() * (hi - lo));
+      if (isRoad(c, r)) {
+        paintRoad(g, c, r, x0, y0, snap((c + 1) * T) - x0, snap((r + 1) * T) - y0, u);
+        for (let i = 0; i < 4; i++) dot(spot(3, n - 3), spot(3, n - 3), i < 2 ? ROAD.pebble : ROAD.dark);
+        continue;
+      }
+      const side = inMap(c, r) ? 0 : 1;
+      const colors = side ? GROUND.out : GROUND.in;
+      g.fillStyle = colors[Math.abs(r + c) % 2];
+      g.fillRect(x0, y0, snap((c + 1) * T) - x0, snap((r + 1) * T) - y0);
+      for (let i = 0; i < 6; i++) dot(spot(0, n), spot(0, n), GROUND.speck[side]);
+      const tufts = rand() < 0.5 ? 1 + (rand() < 0.35 ? 1 : 0) : 0;
+      for (let i = 0; i < tufts; i++) {
+        const kx = spot(1, n - 4), ky = spot(2, n - 2);
+        dot(kx, ky - 1, GROUND.tip[side]); dot(kx, ky, GROUND.tuft[side]); dot(kx + 1, ky + 1, GROUND.tuft[side]);
+        dot(kx + 2, ky, GROUND.tuft[side]); dot(kx + 2, ky - 1, GROUND.tip[side]);
+      }
+      if (!side && rand() < 0.08) {
+        const kx = spot(2, n - 3), ky = spot(2, n - 3);
+        dot(kx - 1, ky, GROUND.petal); dot(kx + 1, ky, GROUND.petal); dot(kx, ky - 1, GROUND.petal); dot(kx, ky + 1, GROUND.petal);
+        dot(kx, ky, GROUND.bud);
       }
     }
   }
-  // The road comes in from beyond the edge of the stage and ends at the keep.
-  const a = pathPts[0], b = pathPts[1], far = 40 * T;
-  const trace = () => {
-    ctx.beginPath();
-    ctx.moveTo(a.x + Math.sign(a.x - b.x) * far, a.y + Math.sign(a.y - b.y) * far);
-    for (let i = 0; i < pathPts.length - 1; i++) ctx.lineTo(pathPts[i].x, pathPts[i].y);
-    ctx.lineTo(keep.x, keep.y);
-  };
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = "#4f3d28";
-  ctx.lineWidth = T - 2;
-  trace();
-  ctx.stroke();
-  ctx.strokeStyle = "#6b5236";
-  ctx.lineWidth = T - 10;
-  ctx.stroke();
-  // The dashes drift toward the keep to show which way the foes walk.
-  ctx.strokeStyle = "#8a6a45";
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 10]);
-  ctx.lineDashOffset = -clock * 18;
-  ctx.stroke();
-  ctx.setLineDash([]);
+}
+
+// Dirt with a two-pixel bank on every side that meets grass, and on inside corners.
+function paintRoad(g, c, r, x, y, w, h, u) {
+  g.fillStyle = ROAD.dirt;
+  g.fillRect(x, y, w, h);
+  const up = isRoad(c, r - 1), down = isRoad(c, r + 1), left = isRoad(c - 1, r), right = isRoad(c + 1, r);
+  const bank = (bx, by, bw, bh, outer) => { g.fillStyle = outer ? ROAD.rim : ROAD.edge; g.fillRect(bx, by, bw, bh); };
+  if (!up) { bank(x, y, w, u, true); bank(x, y + u, w, u, false); }
+  if (!down) { bank(x, y + h - u, w, u, true); bank(x, y + h - 2 * u, w, u, false); }
+  if (!left) { bank(x, y, u, h, true); bank(x + u, y, u, h, false); }
+  if (!right) { bank(x + w - u, y, u, h, true); bank(x + w - 2 * u, y, u, h, false); }
+  if (up && left && !isRoad(c - 1, r - 1)) bank(x, y, 2 * u, 2 * u, true);
+  if (up && right && !isRoad(c + 1, r - 1)) bank(x + w - 2 * u, y, 2 * u, 2 * u, true);
+  if (down && left && !isRoad(c - 1, r + 1)) bank(x, y + h - 2 * u, 2 * u, 2 * u, true);
+  if (down && right && !isRoad(c + 1, r + 1)) bank(x + w - 2 * u, y + h - 2 * u, 2 * u, 2 * u, true);
+}
+
+// The dashes drift toward the keep to show which way the foes walk.
+const DASH_GAP = 16;
+function drawDashes() {
+  const u = view.px, a = pathPts[0], b = pathPts[1];
+  const ax = Math.sign(b.x - a.x), ay = Math.sign(b.y - a.y);
+  const far = (Math.max(view.offX, view.offY) / view.tile + 1) * T;
+  ctx.fillStyle = ROAD.dash;
+  for (let d = (clock * 18) % DASH_GAP - Math.ceil(far / DASH_GAP) * DASH_GAP; d < goal - T / 2; d += DASH_GAP) {
+    let x = a.x + ax * d, y = a.y + ay * d, dx = ax, dy = ay;
+    if (d > 0) {
+      let k = 0, rest = d;
+      while (k < segLen.length - 1 && rest > segLen[k]) { rest -= segLen[k]; k++; }
+      const p = pathPts[k], q = pathPts[k + 1];
+      dx = Math.sign(q.x - p.x); dy = Math.sign(q.y - p.y);
+      x = p.x + dx * rest; y = p.y + dy * rest;
+    }
+    pixel(x, y, 1);
+    pixel(x + dx * u, y + dy * u, 1);
+  }
+}
+
+// ---------- the keep ----------
+function drawFlame(x, y, h, w) {
+  const u = view.px, x0 = snap(x), y0 = snap(y);
+  for (let j = 0; j < h; j++) {
+    const f = j / h;
+    const half = Math.round(w * Math.sqrt(1 - f) * Math.min(1, 0.55 + f * 2.2));
+    const xc = x0 + Math.round(Math.sin(clock * 9 + j * 0.8) * f * 1.5) * u, yy = y0 - (j + 1) * u;
+    ctx.fillStyle = "#ff7a1a";
+    ctx.fillRect(xc - half * u, yy, (half * 2 + 1) * u, u);
+    if (f < 0.75 && half > 1) {
+      const m = Math.round(half * 0.55);
+      ctx.fillStyle = "#ffd166";
+      ctx.fillRect(xc - m * u, yy, (m * 2 + 1) * u, u);
+    }
+    if (f < 0.4 && half > 2) {
+      const m = Math.round(half * 0.2);
+      ctx.fillStyle = "#fff6d5";
+      ctx.fillRect(xc - m * u, yy, (m * 2 + 1) * u, u);
+    }
+  }
 }
 
 function drawKeep() {
   const { x, y } = keep;
   const life = lives / START_LIVES;
   const flick = Math.sin(clock * 11) * 0.08 + Math.sin(clock * 17.3) * 0.05;
-  // Glow on the ground: the flame is the life bar.
-  const glowR = 26 + 50 * life;
-  const glow = ctx.createRadialGradient(x, y, 4, x, y, glowR);
-  glow.addColorStop(0, `rgba(255,150,60,${0.1 + 0.3 * life})`);
-  glow.addColorStop(1, "rgba(255,150,60,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(x - glowR, y - glowR, glowR * 2, glowR * 2);
-
-  ctx.fillStyle = "#6f6156";
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    ctx.fillRect(x + Math.cos(a) * 19 - 4, y + Math.sin(a) * 19 - 4, 8, 8);
-  }
-  ctx.fillStyle = "#8c7b6b";
-  ctx.beginPath();
-  ctx.arc(x, y, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#3a2c22";
-  ctx.beginPath();
-  ctx.arc(x, y, 11, 0, Math.PI * 2);
-  ctx.fill();
-  if (lives > 0) {
-    const h = (12 + 22 * life) * (1 + flick);
-    flame(x, y + 3, 5 + 4 * life, h, "#ff7a1a");
-    flame(x, y + 3, 3 + 2.5 * life, h * 0.62, "#ffd166");
-  }
+  // Glow on the ground in three steps: the flame is the life bar.
+  const glowR = (26 + 50 * life) / view.px;
+  ctx.fillStyle = `rgba(255,150,60,${0.03 + 0.05 * life})`;
+  for (let i = 3; i >= 1; i--) pixelDisc(x, y, Math.round((glowR * i) / 3));
+  drawSprite(KEEP_SPRITE, x, y);
+  if (lives > 0) drawFlame(x, y + 3, Math.round(((12 + 22 * life) * (1 + flick)) / view.px), Math.round((5 + 4 * life) / view.px));
 }
 
+// ---------- towers ----------
 function drawRange(x, y, range, ok, alpha = 1) {
+  const r = Math.round(range / view.px);
   ctx.globalAlpha = alpha;
   ctx.fillStyle = ok ? "rgba(255,255,255,0.08)" : "rgba(255,60,60,0.12)";
-  ctx.strokeStyle = ok ? "rgba(255,255,255,0.35)" : "rgba(255,60,60,0.5)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(x, y, range, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  pixelDisc(x, y, r);
+  ctx.fillStyle = ok ? "rgba(255,255,255,0.4)" : "rgba(255,60,60,0.55)";
+  pixelDisc(x, y, r, 1);
   ctx.globalAlpha = 1;
 }
 
 function drawTower(t, ghost) {
-  const def = TOWERS[t.type];
-  const top = t.level === MAX_LEVEL;
-  ctx.save();
+  const art = TOWER_ART[t.type], top = t.level === MAX_LEVEL, u = view.px;
   if (ghost) ctx.globalAlpha = 0.55;
-  ctx.fillStyle = "#3b302a";
-  ctx.fillRect(t.x - 16, t.y - 16, 32, 32);
-  ctx.strokeStyle = t === selected ? "#fff" : top ? "#d9a441" : "#5a4a3f";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(t.x - 16, t.y - 16, 32, 32);
-  ctx.translate(t.x, t.y);
-  ctx.rotate(t.angle);
-  const recoil = (t.kick || 0) * 3;
+  drawSprite(art.base[top ? 1 : 0], t.x, t.y);
+  if (t === selected) { ctx.fillStyle = "#fff"; pixelFrame(t.x - 8 * u, t.y - 8 * u, 16 * u, 16 * u); }
+  // The barrel is a line of pixels, so it can point anywhere and still sit on the grid.
+  const ux = Math.cos(t.angle), uy = Math.sin(t.angle), back = (t.kick || 0) * 1.5 * u;
   ctx.fillStyle = "#1f1915";
-  if (t.type === "cannon") ctx.fillRect(-recoil, -5, 17, 10);
-  else if (t.type === "arrow") {
-    ctx.fillRect(-recoil, -2, 17, 4);
-    if (top) { ctx.fillRect(-recoil, -6, 13, 2); ctx.fillRect(-recoil, 4, 13, 2); }
+  for (let k = 0; k <= art.barrel; k++) pixel(t.x + ux * (k * u - back), t.y + uy * (k * u - back), art.thick);
+  if (top && t.type === "arrow") {
+    for (const side of [-2.5, 2.5]) {
+      for (let k = 1; k <= art.barrel - 2; k++) pixel(t.x + ux * (k * u - back) - uy * side * u, t.y + uy * (k * u - back) + ux * side * u, 1);
+    }
   }
-  else ctx.fillRect(-recoil, -3, 14, 6);
-  ctx.rotate(-t.angle);
-  ctx.fillStyle = def.color;
-  ctx.beginPath();
-  if (t.type === "frost") { ctx.moveTo(0, -10); ctx.lineTo(9, 0); ctx.lineTo(0, 10); ctx.lineTo(-9, 0); }
-  else ctx.arc(0, 0, t.type === "cannon" ? 10 : 8, 0, Math.PI * 2);
-  ctx.fill();
-  if (top && t.type === "cannon") { ctx.fillStyle = "#ff5a1f"; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill(); }
+  drawSprite(art.heads[top ? 1 : 0], t.x, t.y);
   ctx.fillStyle = top ? "#ffd166" : "#fff";
-  for (let i = 0; i < t.level; i++) {
-    ctx.beginPath();
-    ctx.arc(-8 + i * 8, 12, 2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawEnemy(e) {
-  const { x, y, r } = e;
-  ctx.globalAlpha = Math.min(1, e.d / 30 + 0.15); // fade in at the far end of the road
-  ctx.fillStyle = e.flash > 0 ? "#fff" : e.color;
-  ctx.beginPath();
-  if (e.type === "runner") { ctx.moveTo(x, y - r - 2); ctx.lineTo(x + r, y + r); ctx.lineTo(x - r, y + r); ctx.closePath(); }
-  else if (e.type === "tank") ctx.rect(x - r + 2, y - r + 2, r * 2 - 4, r * 2 - 4);
-  else ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  if (e.armor) { ctx.strokeStyle = "#cfc3d8"; ctx.lineWidth = 2.5; ctx.stroke(); }
-  if (e.type === "boss") {
-    ctx.fillStyle = "#ffd166";
-    ctx.beginPath();
-    ctx.moveTo(x - 11, y - r + 2); ctx.lineTo(x - 11, y - r - 9); ctx.lineTo(x - 5, y - r - 3); ctx.lineTo(x, y - r - 11);
-    ctx.lineTo(x + 5, y - r - 3); ctx.lineTo(x + 11, y - r - 9); ctx.lineTo(x + 11, y - r + 2);
-    ctx.fill();
-  }
-  if (e.slowT > 0) {
-    ctx.strokeStyle = "#7ad3ff";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x, y, r + 3, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  if (e.burnT > 0) flame(x, y - r + 2, 4, 9 + Math.sin(clock * 20 + x) * 2, "#ff9f43");
-  ctx.fillStyle = "#fff";
-  const ey = e.type === "runner" ? y + r * 0.2 : y - r * 0.3;
-  ctx.fillRect(x - r * 0.45, ey, r * 0.25, r * 0.25);
-  ctx.fillRect(x + r * 0.2, ey, r * 0.25, r * 0.25);
-  if (e.hp < e.maxHp) {
-    const w = e.r * 2;
-    const top = y - r - (e.type === "boss" ? 18 : 8);
-    ctx.fillStyle = "#300";
-    ctx.fillRect(x - w / 2, top, w, 4);
-    ctx.fillStyle = e.hp / e.maxHp > 0.4 ? "#7bd88f" : "#ff6b6b";
-    ctx.fillRect(x - w / 2, top, w * Math.max(0, e.hp / e.maxHp), 4);
-  }
+  for (let i = 0; i < t.level; i++) pixel(t.x + (i - 1) * 4 * u, t.y + 6 * u, 2);
   ctx.globalAlpha = 1;
 }
 
-function drawShot(s) {
-  ctx.fillStyle = s.type === "cannon" ? (s.top ? "#ff5a1f" : "#1f1915") : TOWERS[s.type].color;
-  ctx.beginPath();
-  ctx.arc(s.x, s.y, s.type === "cannon" ? 5 : 3, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawBurst() {
-  if (!burst) return;
-  const fade = Math.max(0, 1 - burst.r / Math.hypot(W, H));
-  ctx.lineWidth = 26;
-  ctx.strokeStyle = `rgba(255,120,30,${0.55 * fade + 0.15})`;
-  ctx.beginPath();
-  ctx.arc(keep.x, keep.y, burst.r, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = `rgba(255,225,140,${0.7 * fade + 0.2})`;
-  ctx.stroke();
-}
-
-function drawEffects() {
-  ctx.textAlign = "center";
-  for (const fx of effects) {
-    if (fx.kind === "boom") {
-      ctx.fillStyle = `rgba(255,140,40,${Math.min(1, fx.t * 1.6)})`;
-      ctx.beginPath();
-      ctx.arc(fx.x, fx.y, fx.r * Math.max(0, 1 - fx.t * 2), 0, Math.PI * 2);
-      ctx.fill();
-    } else if (fx.kind === "frost") {
-      ctx.fillStyle = `rgba(122,211,255,${fx.t * 1.2})`;
-      ctx.beginPath();
-      ctx.arc(fx.x, fx.y, fx.r, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (fx.kind === "range") {
-      drawRange(fx.x, fx.y, fx.r, true, Math.min(1, fx.t * 2));
-    } else if (fx.kind === "ring") {
-      ctx.strokeStyle = fx.color;
-      ctx.globalAlpha = Math.min(1, fx.t * 2);
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(fx.x, fx.y, 34 * Math.max(0, 1 - fx.t * 2), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    } else if (fx.kind === "spark") {
-      ctx.globalAlpha = Math.min(1, fx.t * 2);
-      ctx.fillStyle = fx.color;
-      ctx.fillRect(fx.x - 2, fx.y - 2, 4, 4);
-      ctx.globalAlpha = 1;
-    } else {
-      ctx.globalAlpha = Math.min(1, fx.t * 2);
-      // Sizes are in map units; on a small screen grow them so the text stays readable.
-      ctx.font = `bold ${Math.max(fx.size, (MIN_TEXT_PX * T) / view.tile)}px system-ui, sans-serif`;
-      // Keep long lines inside the map, whichever way it is turned.
-      const half = ctx.measureText(fx.text).width / 2 + 4;
-      const x = Math.max(half, Math.min(W - half, fx.x));
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(20,14,10,0.8)";
-      ctx.strokeText(fx.text, x, fx.y);
-      ctx.fillStyle = fx.color;
-      ctx.fillText(fx.text, x, fx.y);
-      ctx.globalAlpha = 1;
+// A pixel star at the barrel's end for a moment after each shot.
+function drawMuzzle(t) {
+  if (t.kick < 0.5) return;
+  const art = TOWER_ART[t.type], u = view.px;
+  const x = t.x + Math.cos(t.angle) * (art.barrel + 2) * u, y = t.y + Math.sin(t.angle) * (art.barrel + 2) * u;
+  const big = t.type === "cannon" ? 2 : 1;
+  ctx.fillStyle = TOWERS[t.type].color;
+  pixel(x, y, big * 2 + 1);
+  ctx.fillStyle = "#fff6d5";
+  pixel(x, y, big + 1);
+  if (t.kick > 0.8) {
+    ctx.fillStyle = TOWERS[t.type].color;
+    for (let k = 1; k <= big + 1; k++) {
+      const d = (big + k) * u;
+      pixel(x + d, y, 1); pixel(x - d, y, 1); pixel(x, y + d, 1); pixel(x, y - d, 1);
     }
   }
 }
 
+// ---------- foes, shots and effects ----------
+function drawEnemy(e) {
+  const sp = SPRITES[e.type];
+  // The walk frame follows distance walked, so slowed foes also step slower.
+  const step = Math.floor(e.d / sp.stride) & 1;
+  const img = sp.img[(e.flash > 0 ? 4 : e.slowT > 0 ? 2 : 0) + step];
+  const u = view.px, w = img.width * u, h = img.height * u;
+  const x = snap(e.x - w / 2), y = snap(e.y - h / 2);
+  ctx.globalAlpha = Math.min(1, e.d / 30 + 0.15); // fade in at the far end of the road
+  ctx.fillStyle = "rgba(0,0,0,0.28)";
+  ctx.fillRect(snap(e.x - w * 0.35), y + h - u, snap(w * 0.7), u * 2);
+  ctx.drawImage(img, x, y, w, h);
+  if (e.burnT > 0) {
+    const fl = BURN_SPRITE.img[Math.floor(clock * 10) & 1];
+    ctx.drawImage(fl, snap(e.x - (fl.width * u) / 2), y - (fl.height - 2) * u, fl.width * u, fl.height * u);
+  }
+  if (e.hp < e.maxHp) {
+    const top = y - u * (e.burnT > 0 ? 7 : 4);
+    ctx.fillStyle = "#300";
+    ctx.fillRect(x, top, w, u * 2);
+    ctx.fillStyle = e.hp / e.maxHp > 0.4 ? "#7bd88f" : "#ff6b6b";
+    ctx.fillRect(x, top, snap(w * Math.max(0, e.hp / e.maxHp)), u * 2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Each shot is a few pixels with a trail behind it, cut short until it has flown that far.
+function drawShot(s) {
+  const gap = view.px * (s.type === "arrow" ? 1 : 2);
+  const n = Math.min(s.type === "arrow" ? 4 : 3, Math.floor(s.trav / gap));
+  for (let i = n; i >= 1; i--) {
+    const x = s.x - s.ux * gap * i, y = s.y - s.uy * gap * i;
+    ctx.globalAlpha = 1 - i / (n + 1.5);
+    if (s.type === "arrow") { ctx.fillStyle = i === n ? "#c9962e" : "#f4d35e"; pixel(x, y, 1); }
+    else if (s.type === "frost") { ctx.fillStyle = i & 1 ? "#7ad3ff" : "#fff6d5"; pixel(x, y, 1); }
+    else { ctx.fillStyle = s.top ? (i === 1 ? "#ffd166" : "#ff7a1a") : "#8a7d70"; pixel(x, y, i === 1 ? 2 : 1); }
+  }
+  ctx.globalAlpha = 1;
+  if (s.type === "arrow") { ctx.fillStyle = "#fff6d5"; pixel(s.x, s.y, 1); }
+  else if (s.type === "frost") { ctx.fillStyle = "#bdf0ff"; pixel(s.x, s.y, 2); ctx.fillStyle = "#fff"; pixel(s.x, s.y, 1); }
+  else {
+    ctx.fillStyle = OUTLINE; pixel(s.x, s.y, 4);
+    ctx.fillStyle = s.top ? "#ff5a1f" : "#3b302a"; pixel(s.x, s.y, 2);
+  }
+}
+
+function drawBurst() {
+  if (!burst) return;
+  const fade = Math.max(0, 1 - burst.r / Math.hypot(W, H)), r = Math.round(burst.r / view.px);
+  ctx.fillStyle = `rgba(255,120,30,${0.55 * fade + 0.15})`;
+  pixelDisc(keep.x, keep.y, r + 6, 13);
+  ctx.fillStyle = `rgba(255,225,140,${0.7 * fade + 0.2})`;
+  pixelDisc(keep.x, keep.y, r + 2, 4);
+}
+
+function drawParticles() {
+  for (let i = 0; i < MAX_PARTICLES; i++) {
+    if (pT[i] <= 0) continue;
+    ctx.globalAlpha = Math.min(1, (pT[i] / pLife[i]) * 2.5);
+    ctx.fillStyle = palette[pColor[i]];
+    pixel(pX[i], pY[i], pSize[i]);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// The pixel font has 9 font pixels to the em. Text is sized to whole sprite pixels so it stays sharp,
+// and outlined by drawing it four times one pixel off.
+function drawText(fx) {
+  const u = view.px;
+  const scale = Math.max(Math.round(fx.size / (9 * u)), Math.ceil((MIN_TEXT_PX * T) / view.tile / (9 * u)), 1);
+  const fp = u * scale;
+  ctx.font = `${fp * 9}px "Ember Pixel", system-ui, sans-serif`;
+  const w = ctx.measureText(fx.text).width;
+  // Keep long lines inside the map, whichever way it is turned.
+  const x = snap(Math.max(fp, Math.min(W - w - fp, fx.x - w / 2))), y = snap(fx.y);
+  ctx.fillStyle = OUTLINE;
+  ctx.fillText(fx.text, x - fp, y);
+  ctx.fillText(fx.text, x + fp, y);
+  ctx.fillText(fx.text, x, y - fp);
+  ctx.fillText(fx.text, x, y + fp);
+  ctx.fillStyle = fx.color;
+  ctx.fillText(fx.text, x, y);
+}
+
+// Text goes in a second pass, above the particles.
+function drawEffects(textPass) {
+  ctx.textAlign = "left";
+  for (const fx of effects) {
+    if ((fx.kind === "text") !== textPass) continue;
+    if (fx.kind === "boom") {
+      // A bright core for the first moment, then a ring that rolls out to the blast's reach and fades.
+      const f = 1 - fx.t / fx.life, full = fx.r / view.px, r = Math.round(full * (0.4 + 0.6 * Math.sqrt(f)));
+      const ring = fx.top ? "#ff5a1f" : "#ff8c28";
+      ctx.globalAlpha = Math.min(1, (fx.t / fx.life) * 2.5);
+      if (f < 0.25) {
+        ctx.fillStyle = ring;
+        pixelDisc(fx.x, fx.y, Math.round(full * 0.4));
+        ctx.fillStyle = "#fff6d5";
+        pixelDisc(fx.x, fx.y, Math.round(full * 0.22));
+      } else {
+        ctx.fillStyle = "rgba(255,140,40,0.18)";
+        pixelDisc(fx.x, fx.y, r);
+        ctx.fillStyle = ring;
+        pixelDisc(fx.x, fx.y, r, 1);
+        ctx.fillStyle = "#ffd166";
+        pixelDisc(fx.x, fx.y, r - 1, 1);
+      }
+    } else if (fx.kind === "frost") {
+      const r = Math.round((fx.r / view.px) * (1 - (fx.t / 0.3) * 0.4));
+      ctx.globalAlpha = Math.min(1, fx.t * 4);
+      ctx.fillStyle = "rgba(122,211,255,0.35)";
+      pixelDisc(fx.x, fx.y, r);
+      ctx.fillStyle = "#bdf0ff";
+      pixelDisc(fx.x, fx.y, r, 1);
+    } else if (fx.kind === "pop") {
+      // A white flash the size of the foe that opens into a ring.
+      const f = 1 - fx.t / POP_TIME;
+      ctx.fillStyle = f < 0.35 ? "#ffffff" : "#ffe9b0";
+      ctx.globalAlpha = Math.min(1, fx.t * 8);
+      pixelDisc(fx.x, fx.y, Math.round(fx.r * (0.5 + f * 0.9)), f < 0.35 ? 0 : 1);
+    } else if (fx.kind === "range") {
+      drawRange(fx.x, fx.y, fx.r, true, Math.min(1, fx.t * 2));
+    } else if (fx.kind === "ring") {
+      ctx.fillStyle = fx.color;
+      ctx.globalAlpha = Math.min(1, fx.t * 2);
+      pixelDisc(fx.x, fx.y, Math.round((34 * Math.max(0, 1 - fx.t * 2)) / view.px), 2);
+    } else {
+      ctx.globalAlpha = Math.min(1, fx.t * 2);
+      drawText(fx);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
 function draw() {
-  const scale = (view.tile / T) * view.dpr;
-  ctx.setTransform(scale, 0, 0, scale, view.offX * view.dpr, view.offY * view.dpr);
-  if (shake > 0) ctx.translate((Math.random() - 0.5) * shake * 22, (Math.random() - 0.5) * shake * 22);
-  drawMap();
+  // Shake moves the whole picture by whole sprite pixels.
+  let sx = 0, sy = 0;
+  if (shake > 0) { sx = snap((Math.random() - 0.5) * shake * 22); sy = snap((Math.random() - 0.5) * shake * 22); }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = GROUND.out[1];
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(mapCache, Math.round(sx * view.scale), Math.round(sy * view.scale));
+  ctx.setTransform(view.scale, 0, 0, view.scale, view.offX * view.dpr + Math.round(sx * view.scale), view.offY * view.dpr + Math.round(sy * view.scale));
+  ctx.imageSmoothingEnabled = false; // resizing the canvas turns it back on
+  drawDashes();
   if (selected) drawRange(selected.x, selected.y, towerStats(selected).range, true);
   for (const t of towers) drawTower(t, false);
+  for (const t of towers) drawMuzzle(t);
   if (hover && inMap(hover.c, hover.r) && (phase === "build" || phase === "wave")) {
     const x = hover.c * T + T / 2, y = hover.r * T + T / 2;
     if (buildType) {
@@ -1007,16 +1453,17 @@ function draw() {
       drawTower({ type: buildType, x, y, level: 1, angle: -Math.PI / 2 }, true);
     }
     if (hover.kbd) {
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x - T / 2 + 2, y - T / 2 + 2, T - 4, T - 4);
+      ctx.fillStyle = "#fff";
+      pixelFrame(x - T / 2 + 2, y - T / 2 + 2, T - 4, T - 4);
     }
   }
   drawKeep();
   for (const e of enemies) drawEnemy(e);
   for (const s of shots) drawShot(s);
   drawBurst();
-  drawEffects();
+  drawEffects(false);
+  drawParticles();
+  drawEffects(true);
 }
 
 let last = performance.now();
@@ -1033,13 +1480,14 @@ function frame(now) {
   stepEffects(dt);
   // Embers drift up from the keep while its flame is alive.
   if (lives > 0 && Math.random() < dt * 6 * (lives / START_LIVES)) {
-    effects.push({ kind: "spark", x: keep.x + (Math.random() - 0.5) * 10, y: keep.y - 12, vx: (Math.random() - 0.5) * 14, vy: -26 - Math.random() * 20, t: 0.9, color: "#ffb36b" });
+    particle(keep.x + (Math.random() - 0.5) * 10, keep.y - 12, (Math.random() - 0.5) * 14, -26 - Math.random() * 20, 0.9, 1, FX.ember);
   }
   updateUi();
   draw();
   requestAnimationFrame(frame);
 }
 
+buildSprites();
 reset();
 fit();
 showOverlay("title", false);

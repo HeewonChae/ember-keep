@@ -1,0 +1,7 @@
+{
+  "name": "ember-keep-pixel-font",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": { "opentype.js": "1.3.4" }
+}
