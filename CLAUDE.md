@@ -81,7 +81,7 @@ These were the defaults when this template was written. The platform's docs ([Pr
 | A single file | Under 100 MB. Git LFS is not supported |
 | Repository download | 200 MB compressed, 500 MB extracted. Keep large source assets out of the branch you deploy |
 | Storage per creator | 1024 MB across all playable versions |
-| Playable versions | The latest 3. Older ones are archived |
+| Playable versions | Only the latest. Older ones are archived |
 
 ## Media to prepare
 
