@@ -42,15 +42,37 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
 
 - The game runs inside an iframe on its own isolated address. It cannot read the main site's cookies or call its API.
 - Pop-ups, form submissions and navigating the top page are blocked. That includes `<form method="dialog">`: close dialogs and sheets with plain buttons and `dialog.close()`. `alert()`, `confirm()` and `prompt()` work. An iframe inside the game can open only the game's own HTML pages.
-- `localStorage` and IndexedDB work and are kept per game.
+- `localStorage` and IndexedDB work, but browsers may clear them (iPhone Safari clears a game's storage when Safari is closed). To keep players' progress, use the save script (see "Saving progress" below).
 - Keyboard input reaches the game only after the player has clicked or tapped inside it. Esc leaves fullscreen, so never make Esc the only way to do something.
 - Start sound only after the player's first tap, click or key press. Browsers block sound before that.
 - No threads: no `SharedArrayBuffer`, no multi-threaded engine exports. Export engines in single-threaded mode.
 - Calls to outside servers are not blocked. The repository is public, so never put secret keys in the code. Use only keys that are meant to be public in a browser.
 
+### Saving progress
+
+- To keep each player's progress on the site, put `<script src="http://heeon-macbookair.tail19d071.ts.net:3100/sdk/v1.js"></script>` in `index.html`, the page the game runs in, as a tag before the game's own scripts and without `async` or `defer`, so it is ready when the game starts. Loading it from JavaScript does not count, and a frame the game opens inside itself cannot use it. A version with the tag saves progress: players sign in to play it, and the game's History says "Saves progress".
+- Load once when the game starts, inside an async function (top-level `await` only works in modules), and only when the script loaded:
+
+  ```js
+  let state = { v: 1, level: 1 };
+  async function start() {
+    if (window.forkomos) state = (await forkomos.load()) ?? state;
+    // Start the game here.
+  }
+  start();
+  ```
+
+  `load()` gives the saved data or `null` for a new game. Show a loading screen while it waits and never give up on it with a timeout: a game that starts over while it waits replaces the player's save. A `save()` before `load()` has finished is not kept.
+- Call `window.forkomos?.save(state)` when progress changes, not every frame. `state` is anything JSON can hold, up to 64 KB. Put a format version in it (`v: 1`) and keep reading older versions: a new deploy keeps existing saves.
+- `save()` never throws. It may give `{ saved: false, reason }` with `too_large`, `not_json`, `blocked`, `not_loaded`, `off` (this version does not save because the script was loaded from JavaScript instead of the tag; `load()` then gives `null`), or `unavailable` (outside the site). Keep the game playable then, and also when the script did not load (`window.forkomos` is missing).
+- Do not read or change `window.name`; the script uses it to tell that it runs on the site.
+- Players can edit their saves. Never use them for scores or rewards.
+- Outside the site (opening the file, an AI tool's preview), the same calls use the browser's `localStorage` with the same 64 KB limit.
+- An engine's own save files (Unity, Godot, Ren'Py) are cleared the same way. To keep progress, call `forkomos.load()` and `forkomos.save()` from the engine's save code through its JavaScript bridge.
+
 ### Screen and input
 
-- The player has no fixed size. On the game's page it is 4:3 on wide screens and 9:16 on phones held upright (16:9 for Landscape games), and it goes fullscreen when someone presses play. Make the game fill its window and follow `resize`. Size everything from the window (`innerWidth` and `innerHeight`, or 100% of the page), and make it work from a phone held upright (about 320×568) to a wide desktop window.
+- The player has no fixed size. On the game's page it is 4:3 in a wide window beside the game's details; in a narrower window it is 9:16 when the window is taller than wide (16:9 for Landscape games) and 16:9 when it is wider than tall. Make the game fill its window and follow `resize`. Size everything from the window (`innerWidth` and `innerHeight`, or 100% of the page), not from `screen`, and make it work from a phone held upright (about 320×568) to a wide desktop window.
 - The platform plays the game in fullscreen on both desktop and mobile. Pressing play opens fullscreen, and the player keeps a button to leave it and come back; after leaving, play continues inside the frame on the page.
   - Design for the whole screen first: a desktop monitor (16:9, 16:10 or wider) and a phone screen (tall and narrow upright, long and low on its side). The frame on the page is the smaller case.
   - Entering and leaving fullscreen is a `resize` like any other. Do not pause, restart or reload because of it.
@@ -61,8 +83,13 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
   - Keep things usable at every size: text stays readable (about 14 px or more on a phone), touch targets stay at least 44 px, and nothing important sits under a notch or at the very edge. On a dense board whose cells cannot be that large on a phone, make a wrong tap cheap to undo.
   - When the window changes during play (the phone is turned, the browser is resized, fullscreen starts or ends), keep the game's state and lay it out again without a restart.
   - Check it at an upright phone (375×667), the same phone on its side (667×375), a small phone (320×568) and a desktop window (1280×800).
-- Tag the game **Mobile friendly** only if it really plays by touch on a small screen: touch controls, readable text, no need for a keyboard. Otherwise it is PC only.
-- A Mobile friendly game picks a screen orientation when it is deployed. On a phone, fullscreen play turns to it. On iPhones the platform draws the game turned instead, so the game gets a landscape-sized window while the phone is held upright.
+- Tag the game **Mobile friendly** only if it really plays by touch on a small screen:
+  - Touch controls and readable text, nothing that needs a keyboard or hovering.
+  - Keyboard and mouse controls keep working too: the same game is played on computers.
+  - While playing, touches on the game do not scroll or zoom the page.
+
+  Otherwise it is PC only.
+- A Mobile friendly game picks a screen orientation when it is deployed. On a phone, fullscreen play turns to it. On iPhones the platform draws the game turned instead, so the game gets a window of that shape even while the phone is held the other way (landscape-sized while it is upright for Landscape, portrait-sized while it is sideways for Portrait). Make it play well in that shape, and keep it working in other shapes: on a computer, on an iPad and outside fullscreen the window can have any shape.
 
   | Orientation | What happens on a phone | Choose it when |
   |---|---|---|
@@ -118,7 +145,7 @@ Tags, chosen by the owner on the deploy page:
 
 ## License
 
-The template's `LICENSE` is GPL-3.0, which the platform accepts: it can stay, and anyone who publishes a changed copy of the game (a fork) must share its source under GPL-3.0 too. If the owner wants another license, it must be one of these: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, CC0-1.0, EPL-2.0, GPL-2.0, GPL-3.0, AGPL-3.0, LGPL-2.1, MPL-2.0, Unlicense, CC-BY-4.0, CC-BY-SA-4.0. The [Licenses page](http://heeon-macbookair.tail19d071.ts.net:3100/docs/licenses) of the platform's docs has the current list. The owner must have the right to publish every asset under that license, so do not add art, sound or fonts whose license you cannot name.
+The template's `LICENSE` is GPL-3.0, which the platform accepts: it can stay, and anyone who publishes a changed copy of the game (a fork) must share its source under GPL-3.0 too. If the owner wants another license, it must be one of these: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, CC0-1.0, EPL-2.0, GPL-2.0, GPL-3.0, AGPL-3.0, LGPL-2.1, MPL-2.0, Unlicense, CC-BY-4.0, CC-BY-SA-4.0. The [Licenses page](http://heeon-macbookair.tail19d071.ts.net:3100/docs/licenses) of the platform's docs has the current list. The owner must have the right to publish every asset under that license, so do not add art, sound or fonts whose license you cannot name. Images, audio and 3D models made with another AI tool (an image, voice, music or 3D generator) follow that tool's terms, which often depend on the owner's plan: before adding one, ask the owner to confirm the terms allow publishing and redistribution, including commercial use, and put any credit the tool requires in the README.
 
 ## Recipe
 
