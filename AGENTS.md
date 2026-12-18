@@ -56,15 +56,19 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
   ```js
   let state = { v: 1, level: 1 };
   async function start() {
+    // Show the loading screen here and keep the game's input off.
     if (window.forkomos) state = (await forkomos.load()) ?? state;
-    // Start the game here.
+    // Hide the loading screen and start the game here.
   }
   start();
   ```
 
   `load()` gives the saved data or `null` for a new game. Show a loading screen while it waits and never give up on it with a timeout: a game that starts over while it waits replaces the player's save. A `save()` before `load()` has finished is not kept.
+- While `load()` waits, keep the game's input off, not only covered: keyboard shortcuts and Tab must not reach its buttons either (setting `inert` on the game's root and removing it after `load()` does both). A button used before the save arrives acts on a new game.
+- Do not call `focus()` after `await forkomos.load()`. On the site the browser refuses focus that does not follow the player's own tap or key press, and logs an error. If the game needs focus when it starts, give it before awaiting (for example to the loading screen) and change that screen's contents when the save arrives.
 - Call `window.forkomos?.save(state)` when progress changes, not every frame. `state` is anything JSON can hold, up to 64 KB. Put a format version in it (`v: 1`) and keep reading older versions: a new deploy keeps existing saves.
 - `save()` never throws. It may give `{ saved: false, reason }` with `too_large`, `not_json`, `blocked`, `not_loaded`, `off` (this version does not save because the script was loaded from JavaScript instead of the tag; `load()` then gives `null`), or `unavailable` (outside the site). Keep the game playable then, and also when the script did not load (`window.forkomos` is missing).
+- If the game already keeps progress in `localStorage` or IndexedDB, use that only when `window.forkomos` is missing. On the site the save script is the only save, and progress kept the old way does not move to the player's account.
 - Do not read or change `window.name`; the script uses it to tell that it runs on the site.
 - Players can edit their saves. Never use them for scores or rewards.
 - Outside the site (opening the file, an AI tool's preview), the same calls use the browser's `localStorage` with the same 64 KB limit.
