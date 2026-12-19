@@ -74,6 +74,45 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
 - Outside the site (opening the file, an AI tool's preview), the same calls use the browser's `localStorage` with the same 64 KB limit.
 - An engine's own save files (Unity, Godot, Ren'Py) are cleared the same way. To keep progress, call `forkomos.load()` and `forkomos.save()` from the engine's save code through its JavaScript bridge.
 
+### Leaderboards
+
+- To keep each player's best score on the site, add the attributes to the same script tag as in "Saving progress": `<script src="http://heeon-macbookair.tail19d071.ts.net:3100/sdk/v1.js" data-leaderboard="high" data-leaderboard-periods="day week" data-leaderboard-min="0"></script>`.
+  - `data-leaderboard` is `high` (the larger score is on top) or `low`. If you know the score's range, add `data-leaderboard-min` and `-max`. From that version on, the game's History says "Leaderboard".
+  - `data-leaderboard-periods` lists the boards to keep, separated by spaces: `day` (today), `week` (this week), `month` (this month). Without it the game has `month`. There is no all-time board.
+  - A board empties when its period ends, and past results are not kept. Periods change at midnight UTC: a week starts on Monday and a month on the 1st.
+  - Put the same attributes on the tag in every HTML file of the game: the site reads one of them. Write ranges with `-` and digits only (no `+`, decimal point or comma), and periods with spaces only (no commas). Do not add `type="module"` to the tag or character references (`&#…;`) to the values.
+  - Like a game that saves progress, players sign in to play a version with a leaderboard.
+- Post and draw:
+
+  ```js
+  async function gameOver(score) {
+    if (!window.forkomos?.leaderboard) return;
+    const posted = await forkomos.leaderboard.post(score);
+    if (posted.posted) showResult(posted.periods.week?.best, posted.periods.week?.rank, posted.rankMax);
+  }
+
+  async function openLeaderboard() {
+    const board = await window.forkomos?.leaderboard?.get(10);
+    if (board?.ok) drawLines(board.periods.week?.entries ?? [], board.periods.week?.me);
+  }
+  ```
+
+- When a run ends, `await forkomos.leaderboard.post(score)`. Do not call it every frame, and wait for its answer before posting the next score. A score is a whole number; post times in milliseconds.
+- The answer is per period: `periods.week` holds `improved`, `best` and `rank` for this week. Draw the result screen from it. When `rank` is `null`, draw `rankMax` as "1000+".
+- To draw a board, `await forkomos.leaderboard.get(10)`. Its `periods.week.entries` are the lines from the top (up to 100), and `periods.week.me` is the player's own line, or `null`. A line has `rank`, `login`, `name` (can be `null`), `avatarUrl`, `score`, `at` and `me`. For the player's own line only, call `get(0)`.
+- `periods` has only the periods the game turns on. A tab opened before a new version changed them may not have the one you expect, so read `periods.week?.rank`.
+- Draw the time left from the period's `endsAt`; do not work out Mondays or UTC yourself. A score posted just before midnight can get an `endsAt` that has already passed. Then draw no time left and read the board once more (not again if that answer has passed too).
+- Check that `window.forkomos?.leaderboard` exists before calling it. It is missing when the script did not load or the repository has an old copy of `sdk/v1.js`. Keep the game playable without the board, and replace the copy with the new file.
+- Call `get` when the board opens, not every frame or on a timer. The site gives the same answer to a repeat within 10 seconds, and each account has a limit per minute.
+- Draw names and logins as text (`textContent`, text on a canvas), never through `innerHTML`. Names can be long (about 64 characters) and hold spaces and letters other than English ones; cut them when they do not fit.
+- To draw avatars on a canvas or with WebGL, set `img.crossOrigin = "anonymous"` before loading them. Avatars on the site come from GitHub, so without it a canvas that worked outside the site breaks there. An `<img>` that only shows the avatar does not need it.
+- Keep the game playing on `{ posted: false, reason }` and `{ ok: false, reason }`. The reason is `signed_out`, `invalid`, `out_of_range`, `busy`, `rate_limited`, `removed`, `blocked`, `unavailable` or `off`.
+- Scores come from the player's browser and are not checked. Do not give rewards for ranks.
+- Remove cheated scores on the game's page: open ⋯ on the line and choose Remove.
+- When you deploy a version that changes how scores are counted or which way they rank, clear the board on the game's page with Clear leaderboard.
+- Use the player's login only to draw the board, not to track them or send it elsewhere.
+- Outside the site (opening the file, a local server), the same calls keep the best score of each period in this browser and answer with it among sample lines (`sample-1` …). Periods follow the device's clock. Answers about signing in, limits and removed scores come only from the site.
+
 ### Screen and input
 
 - The player has no fixed size. On the game's page it is 4:3 in a wide window beside the game's details; in a narrower window it is 9:16 when the window is taller than wide (16:9 for Landscape games) and 16:9 when it is wider than tall. Make the game fill its window and follow `resize`. Size everything from the window (`innerWidth` and `innerHeight`, or 100% of the page), not from `screen`, and make it work from a phone held upright (about 320×568) to a wide desktop window.
