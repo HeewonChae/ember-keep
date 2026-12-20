@@ -113,6 +113,31 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
 - Use the player's login only to draw the board, not to track them or send it elsewhere.
 - Outside the site (opening the file, a local server), the same calls keep the best score of each period in this browser and answer with it among sample lines (`sample-1` …). Periods follow the device's clock. Answers about signing in, limits and removed scores come only from the site.
 
+### Multiplayer rooms
+
+- For online play with other people, add `data-rooms="8"` (the most players in one room, 2–16) to the same `v1.js` script tag as saves. A fast-moving game also adds `data-rooms-tick="10"` (5 when left out). From that version on, History shows Multiplayer and players must sign in to play.
+- Do not add `type="module"` to the tag: rooms are then `unavailable`, even on the site. If you copy `sdk/v1.js` into the repository, copy `sdk/v1-rooms.js` into the same folder (the room code is loaded next to the tag's `src` on first use).
+- Check that `window.forkomos?.rooms` exists before calling it, and keep the game playable alone when it does not.
+- On start, `await forkomos.rooms.invited()`. If it gives a code, the player came from an invite link: `join(code)` right away.
+- Playing with friends: `create()` a room and show `room.link` or let the player copy it. A room from `create()` is private: it is never matched or listed.
+- Playing with anyone: `match()`. When no room fits, a room is opened and the player waits alone, so draw a "waiting" screen.
+- For your own lobby, `forkomos.rooms.list({ mode })` gives a page of public rooms (`code`, `players`, `capacity`, `host`); join the chosen row with its `code`. Full rooms are listed too; locked rooms are not. Pass `next` as `cursor` for the next page. A repeat within 10 seconds gets the same answer, so if the room filled or closed meanwhile, `join` fails: read the list again.
+- Add handlers with `room.on` right after the open call answers, with no `await` in between, or early notices are missed. A page is in one room at a time; `room.leave()` before opening another.
+- Values that keep changing (position, direction, keys held) go with `room.set(key, value)` (keys 0–7). Only the last value counts and it goes once per tick. Every player, the sender included, gets `state`; skip your own seat (`seat === room.me`).
+- Things that happen once (a button, an answer, a shot) go with `room.send(value)`, or `room.send(value, seat)` for one player. Events reach everyone in the same order, and an event to everyone also comes back to the sender (one sent to a single seat does not). Decide "who was first" by that order, never by the player's own clock.
+- Keep states small. All of one player's keys together get 512 bytes divided by `data-rooms`, and each key takes 3 bytes on top of its value (with 16 players that is 32 bytes, so one key holds up to 29). Use arrays (`[x, y, dir]`) instead of objects and whole numbers instead of decimals; for less, send a `Uint8Array`.
+- An event or a shared value is at most 128 bytes. Each player sends at most 32 events a second divided by `data-rooms`, 10 at once; `setShared`, `lock` and `kick` count as events. This room's numbers are in `room.limits`.
+- Move other players smoothly from the previous value to the new one over one tick (`1000 / room.tick` ms) instead of jumping.
+- What a newcomer or the next host must know (score, stage, when the round ends) goes in `room.setShared(key, value)` (keys 0–15). When it changes, everyone, the writer included, gets `shared`. Events are not sent again to a player who comes back; on `resync`, redraw from `room.players`, `room.states` and `room.shared`.
+- Only the host runs the game (start, next round): check `room.host === room.me`. The host can change; on `host`, the new host carries on. When a round starts, `room.lock(true)` so nobody new comes in.
+- Nothing throws. `set`, `setShared` and `send` answer at once with `{ sent: true }` or `{ sent: false, reason }`. The `forkomos.rooms` functions, `room.lock` and `room.kick` return a Promise of `{ ok: true, ... }` or `{ ok: false, reason }`. Keep the game running either way. On `close`, tell the player why and go back to the title.
+- A room closes after 120 seconds in which nobody sends anything (`close` with `idle`). A `set` with an unchanged value is not sending. On quiet screens (lobby, waiting for others, a long turn) send a small event with `room.send` every 30 seconds.
+- A player who drops keeps their seat for 120 seconds.
+- When the site is updated, running rooms may close (`close` with `restart`). Say so and offer a new room.
+- Draw names and logins as text (`textContent`, text on a canvas), never through `innerHTML`.
+- Values from other players are not checked and can be forged. Do not attach ranks or rewards to them.
+- Outside the site (a file, a local server), tabs of the same browser become one room. Open two tabs to test.
+
 ### Screen and input
 
 - The player has no fixed size. On the game's page it is 4:3 in a wide window beside the game's details; in a narrower window it is 9:16 when the window is taller than wide (16:9 for Landscape games) and 16:9 when it is wider than tall. Make the game fill its window and follow `resize`. Size everything from the window (`innerWidth` and `innerHeight`, or 100% of the page), not from `screen`, and make it work from a phone held upright (about 320×568) to a wide desktop window.
