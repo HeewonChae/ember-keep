@@ -140,7 +140,7 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
 
 ### Screen and input
 
-- The player has no fixed size. On the game's page it is 4:3 in a wide window beside the game's details; in a narrower window it is 9:16 when the window is taller than wide (16:9 for Landscape games) and 16:9 when it is wider than tall. Make the game fill its window and follow `resize`. Size everything from the window (`innerWidth` and `innerHeight`, or 100% of the page), not from `screen`, and make it work from a phone held upright (about 320×568) to a wide desktop window.
+- The player has no fixed size. On the game's page it is 4:3 in a wide window beside the game's details; in a narrower window it is 9:16 when the window is taller than wide (16:9 for Landscape games) and 16:9 when it is wider than tall. Make the game fill its window and follow `resize`. Size everything from the window (`innerWidth` and `innerHeight`, or 100% of the page), not from `screen`, and make it work from a phone held upright to a wide desktop window.
 - The platform plays the game in fullscreen on both desktop and mobile. Pressing play opens fullscreen, and the player keeps a button to leave it and come back; after leaving, play continues inside the frame on the page.
   - Design for the whole screen first: a desktop monitor (16:9, 16:10 or wider) and a phone screen (tall and narrow upright, long and low on its side). The frame on the page is the smaller case.
   - Entering and leaving fullscreen is a `resize` like any other. Do not pause, restart or reload because of it.
@@ -150,7 +150,7 @@ The platform's docs for creators: [Project setup](http://heeon-macbookair.tail19
   - Use the whole window. Do not draw a fixed-size picture with empty bars around it. If the play area needs a fixed ratio, give the leftover space to the HUD, the controls or the background.
   - Keep things usable at every size: text stays readable (about 14 px or more on a phone), touch targets stay at least 44 px, and nothing important sits under a notch or at the very edge. On a dense board whose cells cannot be that large on a phone, make a wrong tap cheap to undo.
   - When the window changes during play (the phone is turned, the browser is resized, fullscreen starts or ends), keep the game's state and lay it out again without a restart.
-  - Check it at an upright phone (375×667), the same phone on its side (667×375), a small phone (320×568) and a desktop window (1280×800).
+  - Check it at an upright phone (375×667), the same phone on its side (667×375) and a desktop window (1280×800).
 - Tag the game **Mobile friendly** only if it really plays by touch on a small screen:
   - Touch controls and readable text, nothing that needs a keyboard or hovering.
   - Keyboard and mouse controls keep working too: the same game is played on computers.
@@ -198,9 +198,12 @@ Text fields on the game's page:
 | Title | 100 characters | The repository name when the game is registered. The owner can change it on the game's page |
 | Description | 500 characters, plain text. Lists show only the first lines | The repository's **About** text on GitHub when the game is registered. The owner can change it on the game's page |
 | What changed (per version) | One line, 200 characters | The owner types it on the deploy page; the first line of the latest commit message is offered. Say what a player notices |
+| Version notes (per version) | 1,000 characters, Markdown. Optional | The owner types them on the deploy page when one line is not enough: new features, controls and fixes in this version. Shown in the version history. Not saved if the deploy fails |
 | Recipe | 10,000 characters, Markdown | `RECIPE.md` |
 
-When you finish a piece of work, offer the owner a description and a "what changed" line that fit these limits.
+When you finish a piece of work, offer the owner a description and a "what changed" line that fit these limits, and version notes when one line is not enough.
+
+If the owner has connected the Forkomos tools to you, `deploy` takes the "what changed" line as `summary` and the version notes as `notes`. Send `recipe` only when `RECIPE.md` has changed: left out, the game keeps its recipe. To change the recipe without a new version, use `update_game`; there is no `update_recipe` tool.
 
 Tags, chosen by the owner on the deploy page:
 
@@ -232,7 +235,7 @@ The template's `LICENSE` is GPL-3.0, which the platform accepts: it can stay, an
 - Do not add a `# Recipe` title or any text above the first heading: the page already has that title.
 - Markdown works like a README on GitHub (headings, lists, tables, code blocks, links). Images show as links, only `http` and `https` links work, and HTML tags show as plain text.
 - Never include secret keys, passwords or personal information.
-- Each version keeps its own recipe. Update the file when the game changes, and keep what is still true.
+- A game has one recipe, and it stays when a version is deployed, archived or deleted. A deploy that changes it replaces it when the deploy succeeds; if the deploy fails, the game keeps the recipe it had. Update the file when the game changes, and keep what is still true.
 
 ## Before publishing
 
