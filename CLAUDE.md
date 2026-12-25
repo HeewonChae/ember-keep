@@ -195,13 +195,15 @@ Text fields on the game's page:
 
 | Field | Limit | Where it comes from |
 |---|---|---|
-| Title | 100 characters | The repository name when the game is registered. The owner can change it on the game's page |
-| Description | 500 characters, plain text. Lists show only the first lines | The repository's **About** text on GitHub when the game is registered. The owner can change it on the game's page |
+| Title | 100 characters | The name of the game. Don't leave the name of the repository as it is: that is what the register page starts with. The owner can change it there and later on the game's page |
+| Description | 500 characters, plain text. Lists show only the first lines | Start with one or two sentences on what the player does and what makes it fun, then the controls if it helps. The register page starts with the repository's **About** text on GitHub. The owner can change it there and later on the game's page |
 | What changed (per version) | One line, 200 characters | The owner types it on the deploy page; the first line of the latest commit message is offered. Say what a player notices |
 | Version notes (per version) | 1,000 characters, Markdown. Optional | The owner types them on the deploy page when one line is not enough: new features, controls and fixes in this version. Shown in the version history. Not saved if the deploy fails |
 | Recipe | 10,000 characters, Markdown | `RECIPE.md` |
 
-When you finish a piece of work, offer the owner a description and a "what changed" line that fit these limits, and version notes when one line is not enough.
+When you finish a piece of work, offer the owner a description and a "what changed" line that fit these limits, and version notes when one line is not enough. Before the game is registered, offer a title too.
+
+If the owner has connected the Forkomos tools to you, put up a new game with `check_repo`: send `serveDir` (`/game`, or the build output), `title`, `description` and `firstDeploy`. The link it gives opens the register page, and after it the first deploy page, with them filled in: the owner checks them and presses the buttons. `suggestions` in the result say what could be better: `check_repo` looks at the title, the description and the recipe, and `deploy` at the recipe you send. They don't stop the link or a deploy you call, but the first deploy needs a recipe. Go through them once, fix what applies, and tell the owner what you left as it is.
 
 If the owner has connected the Forkomos tools to you, `deploy` takes the "what changed" line as `summary` and the version notes as `notes`. Send `recipe` only when `RECIPE.md` has changed: left out, the game keeps its recipe. To change the recipe without a new version, use `update_game`; there is no `update_recipe` tool.
 
@@ -243,6 +245,7 @@ The template's `LICENSE` is GPL-3.0, which the platform accepts: it can stay, an
 - [ ] `game/` holds only files the game loads, within the limits.
 - [ ] The play screen adapts to the window: checked upright, sideways, small and wide, with no empty bars, no overflow and no restart on resize. If it is Mobile friendly, it plays by touch.
 - [ ] `media/` has a cover image (and a preview video if wanted) in the formats above.
+- [ ] The title is the name of the game, and the description says what the player does.
 - [ ] `RECIPE.md` matches the game as it is now, in English when possible, with no empty headings and no secrets.
 - [ ] `LICENSE` is on the list in "License", and the owner has the rights to every asset.
 - [ ] `README.md` describes this game, not the template.
